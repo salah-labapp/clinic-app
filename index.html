@@ -362,7 +362,7 @@ function viewMine(){
       <button class="btn primary" onclick="localStorage.setItem('eyadatik_phone',$('#mPhone').value.trim());render();">اعرض مواعيدي</button>
     </div>
     <div class="sec" style="margin-top:14px"><h2>الحجوزات</h2>
-      ${mine.length?mine.map(a=>`<div class="item"><div class="time">${esc(a.time)}</div><div class="grow"><div class="t">${dayName(a.date)} ${fmtDate(a.date)}</div><div class="s">كود ${esc(a.code)} · ${a.status==='cancel'?'ملغي':a.status==='done'?'تم':'محجوز'}</div></div></div>`).join(''):'<div class="card empty"><b>${ic("ticket",30)}</b>مفيش حجوزات بالرقم ده</div>'}
+      ${mine.length?mine.map(a=>`<div class="item"><div class="time">${esc(a.time)}</div><div class="grow"><div class="t">${dayName(a.date)} ${fmtDate(a.date)}</div><div class="s">كود ${esc(a.code)} · ${a.status==='cancel'?'ملغي':a.status==='done'?'تم':'محجوز'}</div></div></div>`).join(''):`<div class="card empty"><b>${ic("ticket",30)}</b>مفيش حجوزات بالرقم ده</div>`}
     </div>
     <div style="margin-top:6px"><button class="btn" onclick="go('book')">احجز معاد جديد</button></div>
   </main>`;
@@ -445,7 +445,7 @@ function viewDoc(){
             <div class="t">${esc(a.name)}</div><div class="s">كود ${esc(a.code)} · ${esc(a.phone)}</div>
           </div>${b}
           <button class="btn sm ${a.status==='done'?'':'primary'}" onclick="setStatus('${a.id}','${a.status==='done'?'wait':'done'}')">${a.status==='done'?'↩':'✓'}</button>
-        </div>`;}).join(''):'<div class="card empty"><b>${ic("cal",30)}</b>مفيش مواعيد النهارده</div>'}
+        </div>`;}).join(''):`<div class="card empty"><b>${ic("cal",30)}</b>مفيش مواعيد النهارده</div>`}
     </div>
     <button class="btn primary" onclick="go('doc/visit/new')">${ic('plus')} زيارة / مريض جديد</button>
     ${docTabs('doc')}
@@ -464,7 +464,7 @@ function viewPatients(){
       return `<div class="item" onclick="go('doc/patient/${p.id}')">
         <div class="avatar" style="width:42px;height:42px;font-size:15px">${esc(p.name[0])}</div>
         <div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${p.age} سنة · ملف ${esc(p.file)}${last?' · آخر زيارة '+fmtDate(last.date):''}</div></div>
-        <span style="color:var(--soft)">›</span></div>`;}).join('')||'<div class="card empty"><b>${ic("users",30)}</b>مفيش مرضى</div>'}
+        <span style="color:var(--soft)">›</span></div>`;}).join('')||`<div class="card empty"><b>${ic("users",30)}</b>مفيش مرضى</div>`}
     <button class="btn primary" style="margin-top:6px" onclick="go('doc/visit/new')">${ic('plus')} مريض جديد</button>
     ${docTabs('doc/patients')}
   </main>`;
@@ -562,7 +562,7 @@ function viewLabs(){
         </div>
         <div class="tests" style="margin:10px 0">${o.tests.map(t=>`<span class="test on">${esc(t)}</span>`).join('')}</div>
         <a class="btn wa" href="${wa(c.labPhone,msg)}" target="_blank" onclick="markSent('${o.id}')">${ic('flask')} ابعت الطلب للمعمل</a>
-      </div>`;}).join(''):'<div class="card empty"><b>${ic("flask",30)}</b>مفيش طلبات تحاليل</div>'}
+      </div>`;}).join(''):`<div class="card empty"><b>${ic("flask",30)}</b>مفيش طلبات تحاليل</div>`}
     ${docTabs('doc/labs')}
   </main>`;
 }
