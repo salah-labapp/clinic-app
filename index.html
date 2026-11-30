@@ -320,7 +320,7 @@ function doBook(){
   if(booking.name.length<3)return toast('اكتب اسمك');
   if(!/^01[0-9]{9}$/.test(booking.phone.replace(/\s/g,'')))return toast('رقم الموبايل مش صح (١١ رقم)');
   const patient=DB.patients.find(p=>p.phone===booking.phone)||null;
-  const appt={id:uid(),code:nextCode(),name:booking.name,phone:booking.phone,patientId:patient?patient.id:null,date:booking.date,time:booking.time,status:'wait',created:Date.now()};
+  const appt={id:uid(),doc:activeDoc(),code:nextCode(),name:booking.name,phone:booking.phone,patientId:patient?patient.id:null,date:booking.date,time:booking.time,status:'wait',created:Date.now()};
   DB.appointments.push(appt);save();push({action:'book',appt});
   try{localStorage.setItem('eyadatik_phone',booking.phone);}catch(e){}
   location.hash='#/confirm/'+appt.id;
@@ -391,35 +391,97 @@ function ic(n,sz){sz=sz||20;return '<svg width="'+sz+'" height="'+sz+'" viewBox=
 
 const TESTS=['CBC','سكر صائم','HbA1c','وظائف كبد','وظائف كلى','دهون','فيتامين د','TSH','حديد','تحليل بول','CRP','ESR'];
 const isDoc=()=>{try{return !!localStorage.getItem('eyadatik_token');}catch(e){return false;}};
-function docLogout(){try{localStorage.removeItem('eyadatik_token');}catch(e){}go('doc');}
+function docLogout(){try{localStorage.removeItem('eyadatik_token');localStorage.removeItem('eyadatik_doc_phone');}catch(e){}go('doc');}
 function viewDocLogin(){
-  const setup=!localStorage.getItem('eyadatik_setup_done');
   return `${topbar()}
   <main>
     <div class="card">
       <div style="text-align:center;color:var(--teal)">${ic('lock',30)}</div>
       <div class="big" style="font-size:19px;margin:8px 0 2px;text-align:center">دخول الدكتور</div>
-      <div style="color:var(--muted);font-size:13px;text-align:center;margin-bottom:14px">${setup?'أول مرة؟ اكتب كلمة سر جديدة للعيادة (٦ حروف على الأقل)':'اكتب كلمة سر العيادة'}</div>
+      <div style="color:var(--muted);font-size:13px;text-align:center;margin-bottom:14px">برقم الموبايل وكلمة السر</div>
+      <div class="field"><label>رقم الموبايل</label><input id="docPhone" inputmode="tel" placeholder="01xxxxxxxxx" value="${esc(localStorage.getItem('eyadatik_last_phone')||'')}"></div>
       <div class="field"><label>كلمة السر</label><input id="docPass" type="password" placeholder="••••••" autocomplete="current-password" onkeydown="if(event.key==='Enter')docLogin()"></div>
       <button class="btn primary" id="docBtn" onclick="docLogin()">دخول</button>
+      <a class="btn" style="margin-top:10px" href="#/register">تسجيل دكتور جديد</a>
     </div>
-    <div class="note info" style="margin-top:14px">التحقق بيحصل على السيرفر، ومفيش دخول من غير كلمة السر. المريض بيحجز من غير كلمة سر.</div>
+    <div class="note info" style="margin-top:14px">التحقق بيحصل على السيرفر. المريض بيحجز من غير حساب.</div>
   </main>`;
 }
 async function docLogin(){
-  const el=$('#docPass'); const v=(el&&el.value||'').trim();
-  if(v.length<6)return toast('كلمة السر ٦ حروف على الأقل');
+  const ph=($('#docPhone')&&$('#docPhone').value||'').replace(/[^0-9]/g,'');
+  const pw=($('#docPass')&&$('#docPass').value||'');
+  if(!/^01[0-9]{9}$/.test(ph))return toast('رقم الموبايل مش صح');
+  if(pw.length<6)return toast('كلمة السر ٦ حروف على الأقل');
   const b=$('#docBtn'); if(b){b.disabled=true;b.textContent='بيتحقق...';}
   try{
-    const r=await jsonp(SYNC_URL+'?login='+encodeURIComponent(v)+'&t='+Date.now());
+    const r=await jsonp(SYNC_URL+'?login=1&phone='+ph+'&pass='+encodeURIComponent(pw)+'&t='+Date.now());
     if(r&&r.ok&&r.token){
       setTok(r.token);
-      try{localStorage.setItem('eyadatik_setup_done','1');}catch(e){}
-      toast(r.first?'اتعملت كلمة السر':'أهلاً بيك');
+      try{localStorage.setItem('eyadatik_doc_phone',ph);localStorage.setItem('eyadatik_last_phone',ph);}catch(e){}
+      if(r.profile)applyClinic(r.profile);
+      toast('أهلاً د. '+String((r.profile&&r.profile.name)||'').replace('د. ',''));
       await pull(); go('doc');
-    } else { toast('كلمة السر غلط'); }
+    } else if(r&&r.error==='pending'){ toast('حسابك مستني موافقة صاحب العيادة'); }
+    else { toast('الرقم أو كلمة السر غلط'); }
   }catch(e){ toast('مش قادر أوصل للسيرفر'); }
   if(b){b.disabled=false;b.textContent='دخول';}
+}
+let regOut=null;
+function viewRegister(){
+  if(regOut&&regOut.pending)return `${topbar()}
+  <main>
+    <div class="card">
+      <div class="big" style="font-size:18px;margin-bottom:6px">آخر خطوة: موافقة صاحب العيادة</div>
+      <div style="color:var(--muted);font-size:13px;line-height:1.9">ابعت الطلب على واتساب صاحب العيادة، وهو بيفعّل حسابك من الشيت. بعدها ارجع سجّل دخول.</div>
+      <div class="center" style="margin:16px 0"><span class="code" style="font-size:20px;padding:8px 16px">${esc(regOut.code)}</span></div>
+      <a class="btn wa" href="${wa(regOut.owner,'طلب تفعيل حساب دكتور\nالاسم: '+regOut.name+'\nالعيادة: '+regOut.clinic+'\nالموبايل: '+regOut.phone+'\nالكود: '+regOut.code)}" target="_blank">${ic('wa')} ابعت الطلب على واتساب</a>
+      <button class="btn" style="margin-top:10px" onclick="checkReg()">فعّلوا حسابي؟ تحقق</button>
+      <a class="btn" style="margin-top:10px" href="#/doc">رجوع للدخول</a>
+    </div>
+  </main>`;
+  return `${topbar()}
+  <main>
+    <div class="card">
+      <div class="big" style="font-size:19px;margin-bottom:10px">تسجيل دكتور جديد</div>
+      <div class="field"><label>اسم الدكتور</label><input id="rName" placeholder="د. فلان الفلاني"></div>
+      <div class="field"><label>اسم العيادة</label><input id="rClinic" placeholder="عيادة ..."></div>
+      <div class="field"><label>التخصص</label><input id="rSpec" placeholder="مثال: جراحة عامة"></div>
+      <div class="field"><label>رقم الموبايل (واتساب)</label><input id="rPhone" inputmode="tel" placeholder="01xxxxxxxxx"></div>
+      <div class="field"><label>كلمة السر</label><input id="rPass" type="password" placeholder="٦ حروف على الأقل"></div>
+      <button class="btn primary" onclick="docRegister()">تسجيل</button>
+      <a class="btn" style="margin-top:10px" href="#/doc">عندي حساب — دخول</a>
+    </div>
+    <div class="note info" style="margin-top:14px">الحساب بيتفتح بعد موافقة صاحب العيادة. أول حساب في النظام بيفتح على طول.</div>
+  </main>`;
+}
+async function docRegister(){
+  const name=($('#rName').value||'').trim(), clinic=($('#rClinic').value||'').trim();
+  const spec=($('#rSpec').value||'').trim(), ph=($('#rPhone').value||'').replace(/[^0-9]/g,'');
+  const pw=($('#rPass').value||'');
+  if(name.length<3)return toast('اكتب اسم الدكتور');
+  if(clinic.length<3)return toast('اكتب اسم العيادة');
+  if(!/^01[0-9]{9}$/.test(ph))return toast('رقم الموبايل مش صح');
+  if(pw.length<6)return toast('كلمة السر ٦ حروف على الأقل');
+  try{
+    const r=await jsonp(SYNC_URL+'?register=1&phone='+ph+'&pass='+encodeURIComponent(pw)
+      +'&name='+encodeURIComponent(name)+'&clinic='+encodeURIComponent(clinic)+'&spec='+encodeURIComponent(spec)+'&t='+Date.now());
+    if(r&&r.ok){
+      try{localStorage.setItem('eyadatik_last_phone',ph);}catch(e){}
+      if(r.status==='active'){ toast('اتفتح حسابك — سجّل دخول'); go('doc'); }
+      else { regOut={pending:true,code:r.code,owner:r.owner,phone:ph,name:name,clinic:clinic}; render(); }
+    } else if(r&&r.error==='exists'){ toast('الرقم ده متسجل قبل كده'); }
+    else if(r&&r.error==='phone'){ toast('رقم الموبايل مش صح'); }
+    else if(r&&r.error==='pass'){ toast('كلمة السر ٦ حروف على الأقل'); }
+    else { toast('التسجيل مش ناجح — حاول تاني'); }
+  }catch(e){ toast('مش قادر أوصل للسيرفر'); }
+}
+async function checkReg(){
+  const ph=(regOut&&regOut.phone)||(localStorage.getItem('eyadatik_last_phone')||'');
+  try{
+    const r=await jsonp(SYNC_URL+'?regcode='+encodeURIComponent(ph)+'&t='+Date.now());
+    if(r&&r.status==='active'){ regOut=null; toast('اتفعّل — سجّل دخول'); go('doc'); }
+    else toast('لسه مستني موافقة صاحب العيادة');
+  }catch(e){ toast('حاول تاني'); }
 }
 function docTabs(active){
   const items=[['doc','اليوم','cal'],['doc/patients','المرضى','users'],['doc/labs','التحاليل','flask'],['doc/settings','الإعدادات','gear']];
@@ -635,6 +697,7 @@ function render(){
   else if(a==='book')html=viewBook();
   else if(a==='confirm')html=viewConfirm(b);
   else if(a==='mine')html=viewMine();
+  else if(a==='register')html=viewRegister();
   else if(a==='doc'){
     if(!b)html=viewDoc();
     else if(b==='patients')html=viewPatients();
@@ -660,7 +723,29 @@ const SYNC_ON=SYNC_URL.indexOf('https://script.google.com')===0;
 const TOK_KEY='eyadatik_token';
 let syncBusy=false,syncSeeded=false;
 
+let CLINICS=[];
 function tok(){try{return localStorage.getItem(TOK_KEY)||'';}catch(e){return '';}}
+function activeDoc(){return (DB&&DB.clinic&&DB.clinic.doc)||(CLINICS[0]&&CLINICS[0].doc)||'';}
+function applyClinic(c){
+  if(!c)return;
+  DB.clinic=Object.assign({},DB.clinic,{
+    doc:c.doc||DB.clinic.doc, name:c.clinic||DB.clinic.name, doctor:c.name||DB.clinic.doctor,
+    spec:c.spec||DB.clinic.spec, address:c.address||DB.clinic.address, phone:c.phone||DB.clinic.phone,
+    hours:c.hours||DB.clinic.hours, open:c.open||DB.clinic.open, close:c.close||DB.clinic.close,
+    slotMin:c.slotMin||DB.clinic.slotMin, days:c.days||DB.clinic.days});
+  save();
+}
+async function loadClinics(){
+  if(!SYNC_ON)return;
+  try{
+    const r=await jsonp(SYNC_URL+'?clinics=1&t='+Date.now());
+    if(r&&r.ok&&r.clinics){
+      CLINICS=r.clinics;
+      if(!tok()&&CLINICS.length)applyClinic(CLINICS[0]);
+      render();
+    }
+  }catch(e){}
+}
 function setTok(t){try{ if(t)localStorage.setItem(TOK_KEY,t); else localStorage.removeItem(TOK_KEY);}catch(e){}}
 function syncChip(txt,bad){
   let c=document.getElementById('syncchip');
@@ -732,6 +817,7 @@ async function pull(){
     const r=await jsonp(base+'&t='+Date.now());
     if(r&&r.ok){
       let changed=false;
+      if(r.profile)applyClinic(r.profile);
       if(r.data){
         const d=r.data;
         const empty=!(d.appointments&&d.appointments.length)&&!(d.patients&&d.patients.length)&&!(d.orders&&d.orders.length);
@@ -751,7 +837,7 @@ async function pull(){
   syncBusy=false;
 }
 if(SYNC_ON){
-  window.addEventListener('load',()=>{setTimeout(pull,600);});
+  window.addEventListener('load',()=>{setTimeout(pull,600);setTimeout(loadClinics,900);});
   setInterval(pull,7000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull();});
   window.addEventListener('online',()=>pull());
