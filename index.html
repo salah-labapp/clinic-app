@@ -406,8 +406,8 @@ user:'<circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.5a7.2 7.2 0 0 1 14.4 0"/>
 function ic(n,sz){sz=sz||20;return '<svg width="'+sz+'" height="'+sz+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;vertical-align:-4px">'+IC[n]+'</svg>';}
 
 const TESTS=['CBC','سكر صائم','HbA1c','وظائف كبد','وظائف كلى','دهون','فيتامين د','TSH','حديد','تحليل بول','CRP','ESR'];
-const isDoc=()=>!!tok();
-function docLogout(){setTok('');go('doc');}
+const isDoc=()=>{try{return !!localStorage.getItem('eyadatik_token');}catch(e){return false;}};
+function docLogout(){try{localStorage.removeItem('eyadatik_token');}catch(e){}go('doc');}
 function viewDocLogin(){
   const setup=!localStorage.getItem('eyadatik_setup_done');
   return `${topbar()}
