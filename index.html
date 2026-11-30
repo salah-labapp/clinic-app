@@ -179,7 +179,7 @@ const wa=(phone,text)=>`https://wa.me/${String(phone).replace(/[^0-9]/g,'').repl
 
 const seed=()=>({
   clinic:{
-    id:'demo', name:'عيادة د. أحمد السيد عبد الحميد', doctor:'د. أحمد السيد عبد الحميد', spec:'جراحة عامة',
+    id:'demo', doc:'01550566255', name:'عيادة د. أحمد السيد عبد الحميد', doctor:'د. أحمد السيد عبد الحميد', spec:'جراحة عامة',
     address:'مدينة بني عبيد', phone:'01550566255',
     hours:'السبت والاتنين والأربع، من ٤ م إلى ٩ م', open:'16:00', close:'21:00', slotMin:20, pin:'1234',
     days:[6,1,3],
@@ -235,10 +235,21 @@ function topbar(kind){
 }
 function go(path){location.hash='#/'+path.replace(/^\/+/,'');window.scrollTo(0,0);}
 
+function clinicPicker(){
+  if(!CLINICS||CLINICS.length<2)return '';
+  return `<div class="sec"><h2>اختار الدكتور</h2>
+    <div class="days">${CLINICS.map(cl=>`<button class="day ${cl.doc===activeDoc()?'on':''}" style="min-width:140px;text-align:right" onclick="pickClinic('${esc(cl.doc)}')"><b>${esc(cl.name||'دكتور')}</b><span>${esc(cl.spec||cl.clinic||'')}</span></button>`).join('')}</div>
+  </div>`;
+}
+function pickClinic(doc){
+  const c=CLINICS.find(x=>x.doc===doc);
+  if(c){applyClinic(c);booking.time='';render();toast('اختارت '+String(c.name||'').replace('د. ',''));}
+}
 function viewHome(){
   const c=DB.clinic;
   return `${topbar()}
   <main>
+    ${clinicPicker()}
     <div class="card">
       <div class="doc">
         <div class="avatar">${esc(c.doctor.replace('د. ','').trim().split(' ')[0])}</div>
@@ -420,7 +431,7 @@ async function docLogin(){
       try{localStorage.setItem('eyadatik_doc_phone',ph);localStorage.setItem('eyadatik_last_phone',ph);}catch(e){}
       if(r.profile)applyClinic(r.profile);
       toast('أهلاً د. '+String((r.profile&&r.profile.name)||'').replace('د. ',''));
-      await pull(); go('doc');
+      await pull(); if(/^#\/doc/.test(location.hash))render(); else go('doc');
     } else if(r&&r.error==='pending'){ toast('حسابك مستني موافقة صاحب العيادة'); }
     else { toast('الرقم أو كلمة السر غلط'); }
   }catch(e){ toast('مش قادر أوصل للسيرفر'); }
@@ -630,6 +641,19 @@ function viewLabs(){
 }
 function markSent(id){const o=DB.orders.find(x=>x.id===id);if(o){o.status='sent';save();push({action:'orderstatus',id:id,status:'sent'});setTimeout(render,600);}}
 
+async function changePass(){
+  const o=($('#pOld')&&$('#pOld').value)||'',n=($('#pNew')&&$('#pNew').value)||'';
+  if(n.length<6)return toast('كلمة السر الجديدة ٦ حروف على الأقل');
+  const t=tok(); if(!t)return toast('سجّل دخول الأول');
+  try{
+    const r=await jsonp(SYNC_URL+'?setpass=1&token='+encodeURIComponent(t)
+      +'&old='+encodeURIComponent(o)+'&new='+encodeURIComponent(n)+'&t='+Date.now());
+    if(r&&r.ok){toast('اتغيرت كلمة السر');if($('#pOld'))$('#pOld').value='';if($('#pNew'))$('#pNew').value='';}
+    else if(r&&r.error==='old')toast('كلمة السر القديمة غلط');
+    else if(r&&r.error==='pass')toast('كلمة السر الجديدة ٦ حروف على الأقل');
+    else toast('مش قادر أغير كلمة السر');
+  }catch(e){toast('مش قادر أوصل للسيرفر');}
+}
 function viewSettings(){
   if(!isDoc())return viewDocLogin();
   const c=DB.clinic;
@@ -663,6 +687,14 @@ function viewSettings(){
       <div style="font-size:12px;color:var(--muted);margin-top:8px">ده اللينك اللي تحطه في البوست أو على الاستيكر أو تبعته للمرضى.</div>
     </div></div>
 
+    <div class="sec"><h2>حساب الدكتور</h2><div class="card">
+      <div class="kv"><span>رقم الموبايل (الدخول)</span><b dir="ltr">${esc(c.doc||c.phone||'')}</b></div>
+      <div class="hr"></div>
+      <div class="field"><label>كلمة السر القديمة</label><input id="pOld" type="password" autocomplete="current-password" placeholder="••••••"></div>
+      <div class="field"><label>كلمة السر الجديدة (٦ حروف على الأقل)</label><input id="pNew" type="password" autocomplete="new-password" placeholder="••••••"></div>
+      <button class="btn" onclick="changePass()">تغيير كلمة السر</button>
+    </div></div>
+
     <button class="btn primary" onclick="saveSettings()">حفظ الإعدادات</button>
     <div class="row2" style="margin-top:10px">
       <button class="btn" onclick="exportData()">${ic('down')} نسخة احتياطية</button>
@@ -678,7 +710,10 @@ function saveSettings(){
   c.name=g('cName')||c.name;c.doctor=g('cDoc')||c.doctor;c.spec=g('cSpec');c.address=g('cAddr');
   c.phone=g('cPhone');c.hours=g('cHours');c.open=g('cOpen')||c.open;c.close=g('cClose')||c.close;
   c.slotMin=Number(g('cSlot'))||c.slotMin;c.pin=g('cPin')||c.pin;c.labName=g('lName');c.labPhone=g('lPhone');
-  save();toast('تم الحفظ');render();
+  save();toast('تم الحفظ');
+  push({action:'profile',profile:{name:c.doctor,clinic:c.name,spec:c.spec,address:c.address,hours:c.hours,
+    open:c.open,close:c.close,slotMin:c.slotMin,days:c.days}});
+  render();
 }
 function exportData(){
   const blob=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});
@@ -741,8 +776,18 @@ async function loadClinics(){
     const r=await jsonp(SYNC_URL+'?clinics=1&t='+Date.now());
     if(r&&r.ok&&r.clinics){
       CLINICS=r.clinics;
-      if(!tok()&&CLINICS.length)applyClinic(CLINICS[0]);
-      render();
+      if(!tok()){
+        const focus=(document.activeElement&&document.activeElement.tagName)||'';
+        const quiet=!/^(INPUT|TEXTAREA|SELECT)$/.test(focus);
+        if(CLINICS.length){
+          const before=JSON.stringify(DB.clinic);
+          applyClinic(CLINICS[0]);
+          if(JSON.stringify(DB.clinic)!==before&&quiet)render();
+        } else if((DB.clinic.doc||'')!=='01550566255'){
+          DB.clinic=seed().clinic; save();
+          if(quiet)render();
+        }
+      }
     }
   }catch(e){}
 }
