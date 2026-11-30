@@ -337,7 +337,7 @@ function doBook(){
   if(!/^01[0-9]{9}$/.test(booking.phone.replace(/\s/g,'')))return toast('رقم الموبايل مش صح (١١ رقم)');
   const patient=DB.patients.find(p=>p.phone===booking.phone)||null;
   const appt={id:uid(),code:nextCode(),name:booking.name,phone:booking.phone,patientId:patient?patient.id:null,date:booking.date,time:booking.time,status:'wait',created:Date.now()};
-  DB.appointments.push(appt);save();
+  DB.appointments.push(appt);save();push({action:'book',appt});
   try{localStorage.setItem('eyadatik_phone',booking.phone);}catch(e){}
   location.hash='#/confirm/'+appt.id;
 }
@@ -460,7 +460,7 @@ function viewDoc(){
     ${docTabs('doc')}
   </main>`;
 }
-function setStatus(id,s){const a=DB.appointments.find(x=>x.id===id);if(a){a.status=s;save();render();}}
+function setStatus(id,s){const a=DB.appointments.find(x=>x.id===id);if(a){a.status=s;save();push({action:'status',id:id,status:s});render();}}
 
 function viewPatients(){
   if(!isDoc())return viewDocLogin();
@@ -547,9 +547,12 @@ function saveVisit(id){
   const rx=[...document.querySelectorAll('.rxName')].map((n,i)=>{const d=document.querySelectorAll('.rxDose')[i];const v=n.value.trim();return v?(v+(d&&d.value.trim()?' – '+d.value.trim():'')):'';}).filter(Boolean);
   const visit={date:todayISO(),complaint:($('#vComplaint').value||'').trim(),dx:($('#vDx').value||'').trim()||'زيارة',rx:rx.join('|'),tests:vf.tests.slice()};
   p.visits.push(visit);
+  let newOrder=null;
   if(vf.tests.length){p.labs.push({date:todayISO(),tests:vf.tests.slice(),status:'مطلوب'});
-    DB.orders.push({id:uid(),patientName:p.name,phone:p.phone,tests:vf.tests.slice(),date:todayISO(),status:'new'});}
+    newOrder={id:uid(),patientName:p.name,phone:p.phone,tests:vf.tests.slice(),date:todayISO(),status:'new'};
+    DB.orders.push(newOrder);}
   vf={tests:[],rx:1};save();
+  push({action:'patient',patient:p});if(newOrder)push({action:'order',order:newOrder});
   toast('تم حفظ الزيارة');go('doc/patient/'+p.id);
 }
 
@@ -572,7 +575,7 @@ function viewLabs(){
     ${docTabs('doc/labs')}
   </main>`;
 }
-function markSent(id){const o=DB.orders.find(x=>x.id===id);if(o){o.status='sent';save();setTimeout(render,600);}}
+function markSent(id){const o=DB.orders.find(x=>x.id===id);if(o){o.status='sent';save();push({action:'orderstatus',id:id,status:'sent'});setTimeout(render,600);}}
 
 function viewSettings(){
   if(!isDoc())return viewDocLogin();
@@ -629,7 +632,7 @@ function exportData(){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='eyadatik-backup-'+todayISO()+'.json';a.click();
   toast('نزلت النسخة الاحتياطية');
 }
-function resetDemo(){if(confirm('هترجع البيانات التجريبية وتتمسح اللي انت عملته؟')){localStorage.removeItem(KEY);localStorage.removeItem('eyadatik_phone');DB=seed();save();toast('رجعت البيانات التجريبية');go('');}}
+function resetDemo(){if(confirm('هترجع البيانات التجريبية وتتمسح اللي انت عملته؟')){localStorage.removeItem(KEY);localStorage.removeItem('eyadatik_phone');DB=seed();save();push({action:'seed',data:{appointments:DB.appointments,patients:DB.patients,orders:DB.orders}});toast('رجعت البيانات التجريبية');go('');}}
 
 /* ====== الراوتر ====== */
 function render(){
@@ -658,6 +661,106 @@ window.addEventListener('hashchange',render);
 window.addEventListener('storage',e=>{if(e.key===KEY){try{DB=JSON.parse(e.newValue);render();}catch(err){}}});
 if(/[?&]as=doc/.test(location.search))sessionStorage.setItem('eyadatik_doc','1');
 load();render();
+</script>
+
+<script>
+/* ====== المزامنة: شيت جوجل ====== */
+const SYNC_URL='https://script.google.com/macros/s/AKfycbx_1IAizpBdao9ZFdWtzUcYyOU9fGcbdRgpH509bg2nKFPoXoWfKn89-4G09fAyqk6k/exec';
+const SYNC_ON=SYNC_URL.indexOf('https://script.google.com')===0;
+let syncBusy=false,syncSeeded=false,syncOkOnce=false;
+
+function syncChip(txt,bad){
+  let c=document.getElementById('syncchip');
+  if(!c){c=document.createElement('div');c.id='syncchip';
+    c.style.cssText='position:fixed;inset-inline-start:10px;bottom:10px;z-index:99;font:600 11px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;background:#0b6b4f;color:#fff;opacity:.9;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.18)';
+    document.body.appendChild(c);}
+  c.textContent=txt;
+  c.style.background=bad?'#8a2b2b':'#0b6b4f';
+  clearTimeout(c._h);c._h=setTimeout(()=>{c.style.opacity='.35';},4000);
+  c.style.opacity='.95';
+}
+function jsonp(url){
+  return new Promise((res,rej)=>{
+    const cb='cb'+Math.random().toString(36).slice(2);
+    const sc=document.createElement('script');
+    const done=(fn,v)=>{clearTimeout(t);try{delete window[cb];}catch(e){}sc.remove();fn(v);};
+    const t=setTimeout(()=>done(rej,new Error('timeout')),15000);
+    window[cb]=(d)=>done(res,d);
+    sc.onerror=()=>done(rej,new Error('net'));
+    sc.src=url+(url.indexOf('?')<0?'?':'&')+'callback='+cb;
+    document.head.appendChild(sc);
+  });
+}
+function push(obj){
+  if(!SYNC_ON)return;
+  const body=new URLSearchParams();
+  body.set('payload',JSON.stringify(obj));
+  fetch(SYNC_URL,{method:'POST',mode:'no-cors',credentials:'omit',
+    headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+    body:body.toString()})
+   .then(()=>{syncChip('✓ اتحفظ',false);setTimeout(pull,1500);})
+   .catch(()=>{syncChip('مش متزامن',true);});
+}
+function mergeRemote(d){
+  let changed=false;
+  const missing={appointments:[],patients:[],orders:[]};
+  ['appointments','patients','orders'].forEach(key=>{
+    const rem=(d&&d[key])||[];
+    const map={};rem.forEach(o=>{if(o&&o.id)map[o.id]=o;});
+    const out=[];
+    DB[key].forEach(l=>{
+      if(map[l.id]){const r=map[l.id];delete map[l.id];
+        if(JSON.stringify(r)!==JSON.stringify(l))changed=true;
+        out.push(r);}
+      else{out.push(l);missing[key].push(l);}
+    });
+    Object.keys(map).forEach(k=>{out.push(map[k]);changed=true;});
+    DB[key]=out;
+  });
+  const nums=DB.appointments.map(a=>parseInt(String(a.code||'').replace(/[^0-9]/g,''),10)||0);
+  const mx=Math.max(DB.seq||1,...nums);
+  if(mx>(DB.seq||1)){DB.seq=mx;changed=true;}
+  return {changed,missing};
+}
+async function pull(){
+  if(!SYNC_ON||syncBusy)return;
+  syncBusy=true;
+  try{
+    const r=await jsonp(SYNC_URL+'?t='+Date.now());
+    if(!r||!r.ok)throw new Error('bad');
+    const d=r.data||{};
+    const empty=!(d.appointments&&d.appointments.length)&&!(d.patients&&d.patients.length)&&!(d.orders&&d.orders.length);
+    if(empty&&!syncSeeded&&DB.appointments.length){
+      syncSeeded=true;
+      push({action:'seed',data:{appointments:DB.appointments,patients:DB.patients,orders:DB.orders}});
+      syncChip('✓ اتظبط الشيت',false);
+    }else{
+      syncSeeded=true;
+      const m=mergeRemote(d);
+      const focus=(document.activeElement&&document.activeElement.tagName)||'';
+      const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(focus);
+      if(m.changed){save();if(!typing)render();}
+      ['appointments','patients','orders'].forEach(k=>{
+        m.missing[k].forEach(o=>{
+          if(k==='appointments')push({action:'book',appt:o});
+          else if(k==='patients')push({action:'patient',patient:o});
+          else push({action:'order',order:o});
+        });
+      });
+      syncChip('✓ متزامن',false);
+    }
+    syncOkOnce=true;
+  }catch(e){
+    syncChip('مش متزامن — حاول تاني',true);
+  }
+  syncBusy=false;
+}
+if(SYNC_ON){
+  window.addEventListener('load',()=>{setTimeout(pull,600);});
+  setInterval(pull,7000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull();});
+  window.addEventListener('online',()=>pull());
+}
 </script>
 </body>
 </html>
