@@ -406,29 +406,36 @@ user:'<circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.5a7.2 7.2 0 0 1 14.4 0"/>
 function ic(n,sz){sz=sz||20;return '<svg width="'+sz+'" height="'+sz+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;vertical-align:-4px">'+IC[n]+'</svg>';}
 
 const TESTS=['CBC','سكر صائم','HbA1c','وظائف كبد','وظائف كلى','دهون','فيتامين د','TSH','حديد','تحليل بول','CRP','ESR'];
-const isDoc=()=>sessionStorage.getItem('eyadatik_doc')==='1';
-function docLogout(){sessionStorage.removeItem('eyadatik_doc');go('doc');}
-let pinBuf='';
+const isDoc=()=>!!tok();
+function docLogout(){setTok('');go('doc');}
 function viewDocLogin(){
+  const setup=!localStorage.getItem('eyadatik_setup_done');
   return `${topbar()}
   <main>
-    <div class="card center">
-      <div style="font-size:34px">${ic('lock',32)}</div>
-      <div class="big" style="font-size:20px;margin:6px 0 2px">دخول الدكتور</div>
-      <div style="color:var(--muted);font-size:13px">اكتب الرقم السري</div>
-      <div class="pinbox">${[0,1,2,3].map(i=>`<i>${pinBuf[i]?'•':''}</i>`).join('')}</div>
-      <div class="pinpad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button onclick="pinPress('${n}')">${n}</button>`).join('')}<button onclick="pinPress('del')">⌫</button><button onclick="pinPress('0')">0</button><button onclick="pinPress('ok')" style="background:var(--teal);color:#fff;border-color:var(--teal)">✓</button></div>
+    <div class="card">
+      <div style="text-align:center;color:var(--teal)">${ic('lock',30)}</div>
+      <div class="big" style="font-size:19px;margin:8px 0 2px;text-align:center">دخول الدكتور</div>
+      <div style="color:var(--muted);font-size:13px;text-align:center;margin-bottom:14px">${setup?'أول مرة؟ اكتب كلمة سر جديدة للعيادة (٦ حروف على الأقل)':'اكتب كلمة سر العيادة'}</div>
+      <div class="field"><label>كلمة السر</label><input id="docPass" type="password" placeholder="••••••" autocomplete="current-password" onkeydown="if(event.key==='Enter')docLogin()"></div>
+      <button class="btn primary" id="docBtn" onclick="docLogin()">دخول</button>
     </div>
-    <div class="note info" style="margin-top:14px">في النسخة التجريبية الرقم السري هو <b>1234</b>. في النسخة اللي تتباع لكل دكتور بيغيّره من الإعدادات.</div>
+    <div class="note info" style="margin-top:14px">التحقق بيحصل على السيرفر، ومفيش دخول من غير كلمة السر. المريض بيحجز من غير كلمة سر.</div>
   </main>`;
 }
-function pinPress(k){
-  if(k==='del'){pinBuf=pinBuf.slice(0,-1);}
-  else if(k==='ok'){
-    if(pinBuf===String(DB.clinic.pin)){sessionStorage.setItem('eyadatik_doc','1');pinBuf='';go('doc');}
-    else{pinBuf='';toast('الرقم السري غلط');}
-  } else if(pinBuf.length<4){pinBuf+=k;}
-  render();
+async function docLogin(){
+  const el=$('#docPass'); const v=(el&&el.value||'').trim();
+  if(v.length<6)return toast('كلمة السر ٦ حروف على الأقل');
+  const b=$('#docBtn'); if(b){b.disabled=true;b.textContent='بيتحقق...';}
+  try{
+    const r=await jsonp(SYNC_URL+'?login='+encodeURIComponent(v)+'&t='+Date.now());
+    if(r&&r.ok&&r.token){
+      setTok(r.token);
+      try{localStorage.setItem('eyadatik_setup_done','1');}catch(e){}
+      toast(r.first?'اتعملت كلمة السر':'أهلاً بيك');
+      await pull(); go('doc');
+    } else { toast('كلمة السر غلط'); }
+  }catch(e){ toast('مش قادر أوصل للسيرفر'); }
+  if(b){b.disabled=false;b.textContent='دخول';}
 }
 function docTabs(active){
   const items=[['doc','اليوم','cal'],['doc/patients','المرضى','users'],['doc/labs','التحاليل','flask'],['doc/settings','الإعدادات','gear']];
@@ -659,25 +666,26 @@ function render(){
 }
 window.addEventListener('hashchange',render);
 window.addEventListener('storage',e=>{if(e.key===KEY){try{DB=JSON.parse(e.newValue);render();}catch(err){}}});
-if(/[?&]as=doc/.test(location.search))sessionStorage.setItem('eyadatik_doc','1');
 load();render();
 </script>
 
 <script>
-/* ====== المزامنة: شيت جوجل ====== */
+/* ====== المزامنة: شيت جوجل + دخول الدكتور ====== */
 const SYNC_URL='https://script.google.com/macros/s/AKfycbx_1IAizpBdao9ZFdWtzUcYyOU9fGcbdRgpH509bg2nKFPoXoWfKn89-4G09fAyqk6k/exec';
 const SYNC_ON=SYNC_URL.indexOf('https://script.google.com')===0;
-let syncBusy=false,syncSeeded=false,syncOkOnce=false;
+const TOK_KEY='eyadatik_token';
+let syncBusy=false,syncSeeded=false;
 
+function tok(){try{return localStorage.getItem(TOK_KEY)||'';}catch(e){return '';}}
+function setTok(t){try{ if(t)localStorage.setItem(TOK_KEY,t); else localStorage.removeItem(TOK_KEY);}catch(e){}}
 function syncChip(txt,bad){
   let c=document.getElementById('syncchip');
   if(!c){c=document.createElement('div');c.id='syncchip';
-    c.style.cssText='position:fixed;inset-inline-start:10px;bottom:10px;z-index:99;font:600 11px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;background:#0b6b4f;color:#fff;opacity:.9;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.18)';
+    c.style.cssText='position:fixed;inset-inline-start:10px;bottom:10px;z-index:99;font:600 11px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;background:#0b6b4f;color:#fff;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.18)';
     document.body.appendChild(c);}
-  c.textContent=txt;
-  c.style.background=bad?'#8a2b2b':'#0b6b4f';
-  clearTimeout(c._h);c._h=setTimeout(()=>{c.style.opacity='.35';},4000);
-  c.style.opacity='.95';
+  c.textContent=txt;c.style.background=bad?'#8a2b2b':'#0b6b4f';
+  clearTimeout(c._h);c.style.opacity='.95';
+  c._h=setTimeout(()=>{c.style.opacity='.35';},4000);
 }
 function jsonp(url){
   return new Promise((res,rej)=>{
@@ -693,6 +701,7 @@ function jsonp(url){
 }
 function push(obj){
   if(!SYNC_ON)return;
+  const t=tok(); if(t&&!obj.token)obj.token=t;
   fetch(SYNC_URL,{method:'POST',mode:'no-cors',credentials:'omit',
     headers:{'Content-Type':'text/plain;charset=UTF-8'},
     body:JSON.stringify(obj)})
@@ -701,7 +710,6 @@ function push(obj){
 }
 function mergeRemote(d){
   let changed=false;
-  const missing={appointments:[],patients:[],orders:[]};
   ['appointments','patients','orders'].forEach(key=>{
     const rem=(d&&d[key])||[];
     const map={};rem.forEach(o=>{if(o&&o.id)map[o.id]=o;});
@@ -710,7 +718,7 @@ function mergeRemote(d){
       if(map[l.id]){const r=map[l.id];delete map[l.id];
         if(JSON.stringify(r)!==JSON.stringify(l))changed=true;
         out.push(r);}
-      else{out.push(l);missing[key].push(l);}
+      else out.push(l);
     });
     Object.keys(map).forEach(k=>{out.push(map[k]);changed=true;});
     DB[key]=out;
@@ -718,39 +726,44 @@ function mergeRemote(d){
   const nums=DB.appointments.map(a=>parseInt(String(a.code||'').replace(/[^0-9]/g,''),10)||0);
   const mx=Math.max(DB.seq||1,...nums);
   if(mx>(DB.seq||1)){DB.seq=mx;changed=true;}
-  return {changed,missing};
+  return changed;
 }
+function mergeMine(list){
+  let changed=false;
+  (list||[]).forEach(r=>{
+    const i=DB.appointments.findIndex(a=>a.id===r.id);
+    if(i<0){DB.appointments.push(r);changed=true;}
+    else if(JSON.stringify(DB.appointments[i])!==JSON.stringify(r)){DB.appointments[i]=r;changed=true;}
+  });
+  return changed;
+}
+function phoneLocal(){try{return localStorage.getItem('eyadatik_phone')||'';}catch(e){return '';}}
 async function pull(){
   if(!SYNC_ON||syncBusy)return;
+  const t=tok(), ph=phoneLocal();
+  if(!t&&!ph)return;
   syncBusy=true;
   try{
-    const r=await jsonp(SYNC_URL+'?t='+Date.now());
-    if(!r||!r.ok)throw new Error('bad');
-    const d=r.data||{};
-    const empty=!(d.appointments&&d.appointments.length)&&!(d.patients&&d.patients.length)&&!(d.orders&&d.orders.length);
-    if(empty&&!syncSeeded&&DB.appointments.length){
-      syncSeeded=true;
-      push({action:'seed',data:{appointments:DB.appointments,patients:DB.patients,orders:DB.orders}});
-      syncChip('✓ اتظبط الشيت',false);
-    }else{
-      syncSeeded=true;
-      const m=mergeRemote(d);
+    const base=t?SYNC_URL+'?token='+encodeURIComponent(t):SYNC_URL+'?phone='+encodeURIComponent(ph);
+    const r=await jsonp(base+'&t='+Date.now());
+    if(r&&r.ok){
+      let changed=false;
+      if(r.data){
+        const d=r.data;
+        const empty=!(d.appointments&&d.appointments.length)&&!(d.patients&&d.patients.length)&&!(d.orders&&d.orders.length);
+        if(empty&&!syncSeeded&&DB.appointments.length){
+          syncSeeded=true;
+          push({action:'seed',data:{appointments:DB.appointments,patients:DB.patients,orders:DB.orders}});
+        } else { syncSeeded=true; changed=mergeRemote(d); }
+      } else if(r.mine){ changed=mergeMine(r.mine); }
       const focus=(document.activeElement&&document.activeElement.tagName)||'';
-      const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(focus);
-      if(m.changed){save();if(!typing)render();}
-      ['appointments','patients','orders'].forEach(k=>{
-        m.missing[k].forEach(o=>{
-          if(k==='appointments')push({action:'book',appt:o});
-          else if(k==='patients')push({action:'patient',patient:o});
-          else push({action:'order',order:o});
-        });
-      });
+      if(changed){save();if(!/^(INPUT|TEXTAREA|SELECT)$/.test(focus))render();}
       syncChip('✓ متزامن',false);
-    }
-    syncOkOnce=true;
-  }catch(e){
-    syncChip('مش متزامن — حاول تاني',true);
-  }
+    } else if(r&&r.error==='auth'){
+      setTok('');syncChip('محتاج تسجيل دخول',true);
+      if(/^#\/doc/.test(location.hash))render();
+    } else throw new Error('bad');
+  }catch(e){ syncChip('مش متزامن — حاول تاني',true); }
   syncBusy=false;
 }
 if(SYNC_ON){
