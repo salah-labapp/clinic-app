@@ -276,6 +276,7 @@ const seed=()=>({
   patients:[],
   appointments:[],
   orders:[],
+  visits:[],
   seq:18
 });
 
@@ -356,6 +357,7 @@ function viewHome(){
         <button class="btn" onclick="go('mine')">${ic('ticket')} مواعيدي</button>
         <a class="btn wa" href="${wa(c.phone,'السلام عليكم، عايز أحجز معاد في العيادة')}" target="_blank">${ic('chat')} واتساب</a>
       </div>
+      <button class="btn" style="margin-top:10px" onclick="go('visit')">${ic('pin')} طلب زيارة منزلية</button>
     </div>
 
     <div class="sec" style="margin-top:14px">
@@ -550,7 +552,7 @@ function viewRegister(){
       <button class="btn primary" onclick="docRegister()">تسجيل</button>
       <a class="btn" style="margin-top:10px" href="#/doc">عندي حساب — دخول</a>
     </div>
-    <div class="note info" style="margin-top:14px">الحساب بيتفتح بعد موافقة صاحب العيادة. أول حساب في النظام بيفتح على طول.</div>
+    <div class="note info" style="margin-top:14px">الحساب بيتفتح بعد موافقة صاحب العيادة.</div>
   </main>`;
 }
 async function docRegister(){
@@ -593,6 +595,7 @@ function viewDoc(){
   const st={wait:list.filter(a=>a.status==='wait').length,in:list.filter(a=>a.status==='in').length,done:list.filter(a=>a.status==='done').length};
   return `${topbar('doc')}
   <main>
+    ${DB.visits.filter(v=>v.status==='new').length?`<div class="sec"><h2>طلبات زيارة منزلية</h2>${DB.visits.filter(v=>v.status==='new').map(visitCard).join('')}</div>`:''}
     <div class="stats">
       <div class="stat"><b>${list.length}</b><span>مواعيد النهارده</span></div>
       <div class="stat"><b>${st.wait}</b><span>منتظر</span></div>
@@ -729,6 +732,90 @@ function viewLabs(){
 }
 function markSent(id){const o=DB.orders.find(x=>x.id===id);if(o){o.status='sent';save();push({action:'orderstatus',id:id,status:'sent'});setTimeout(render,600);}}
 
+let vreq={date:'',time:'',name:'',phone:'',address:'',note:''};
+function viewVisitReq(){
+  const c=DB.clinic;
+  if(!vreq.date)vreq.date=todayISO();
+  const days=dayList(10);
+  return `${topbar()}
+  <main>
+    <div class="card">
+      <div class="big" style="font-size:18px;margin-bottom:6px">طلب زيارة منزلية</div>
+      <div style="color:var(--muted);font-size:12.5px;line-height:1.9">الدكتور يجيلك البيت. اكتب بياناتك والوقت اللي يناسبك، والعيادة هتأكد معاك على واتساب.</div>
+    </div>
+    <div class="sec" style="margin-top:14px"><h2>اليوم المناسب</h2>
+      <div class="days">${days.map(d=>`<button class="day ${d===vreq.date?'on':''}" onclick="pickVDay('${d}')"><b>${relDay(d)}</b><span>${fmtDate(d)}</span></button>`).join('')}</div>
+    </div>
+    <div class="sec"><h2>بياناتك</h2><div class="card">
+      <div class="field"><label>الاسم</label><input id="vName" value="${esc(vreq.name)}" placeholder="اسمك بالكامل"></div>
+      <div class="field"><label>رقم الموبايل (واتساب)</label><input id="vPhone" value="${esc(vreq.phone)}" inputmode="tel" placeholder="01xxxxxxxxx" dir="ltr"></div>
+      <div class="field"><label>العنوان بالتفصيل</label><input id="vAddr" value="${esc(vreq.address)}" placeholder="الشارع، رقم العمارة، الدور، علامة مميزة"></div>
+      <div class="field"><label>الوقت المناسب</label><input id="vTime" value="${esc(vreq.time)}" placeholder="مثال: بعد المغرب"></div>
+      <div class="field" style="margin-bottom:0"><label>ملاحظة للدكتور (اختياري)</label><input id="vNote" value="${esc(vreq.note)}" placeholder="مثال: مريض مش قادر يتحرك"></div>
+    </div></div>
+    <button class="btn primary" onclick="sendVisit()">${ic('cal')} ابعت طلب الزيارة</button>
+    <div class="note info" style="margin-top:12px">الزيارة المنزلية بموعد متفق عليه مع العيادة. السعر بيتحدد مع الدكتور.</div>
+  </main>`;
+}
+function pickVDay(d){
+  vreq.date=d;
+  vreq.time=($('#vTime')&&$('#vTime').value)||vreq.time;vreq.name=($('#vName')&&$('#vName').value)||vreq.name;
+  vreq.phone=($('#vPhone')&&$('#vPhone').value)||vreq.phone;vreq.address=($('#vAddr')&&$('#vAddr').value)||vreq.address;
+  vreq.note=($('#vNote')&&$('#vNote').value)||vreq.note;render();
+}
+function sendVisit(){
+  const name=($('#vName').value||'').trim(),ph=($('#vPhone').value||'').replace(/[^0-9]/g,'');
+  const addr=($('#vAddr').value||'').trim(),time=($('#vTime').value||'').trim(),note=($('#vNote').value||'').trim();
+  if(name.length<3)return toast('اكتب اسمك');
+  if(!/^01[0-9]{9}$/.test(ph))return toast('رقم الموبايل مش صح');
+  if(addr.length<5)return toast('اكتب العنوان بالتفصيل');
+  const v={id:uid(),doc:activeDoc(),name:name,phone:ph,address:addr,date:vreq.date,time:time,note:note,status:'new',created:Date.now()};
+  DB.visits.push(v);save();
+  push({action:'visit',visit:v});
+  try{localStorage.setItem('eyadatik_phone',ph);}catch(e){}
+  vreq={date:'',time:'',name:'',phone:'',address:'',note:''};
+  go('visit/'+v.id);toast('وصل طلب الزيارة للعيادة');
+}
+function viewVisitOk(id){
+  const v=DB.visits.find(x=>x.id===id)||{name:'',phone:'',address:'',date:todayISO(),time:'',note:''};
+  const c=DB.clinic;
+  const msg='طلب زيارة منزلية\nالاسم: '+v.name+'\nالموبايل: '+v.phone+'\nالعنوان: '+v.address+'\nاليوم: '+fmtDate(v.date)+(v.time?' · '+v.time:'')+(v.note?'\nملاحظة: '+v.note:'');
+  return `${topbar()}
+  <main>
+    <div class="card center">
+      <div class="big" style="font-size:20px">تم إرسال طلب الزيارة</div>
+      <div style="color:var(--muted);font-size:13px;margin-top:6px">العيادة هتتواصل معاك على واتساب لتأكيد الميعاد.</div>
+      <div class="hr"></div>
+      <div class="kv"><span>الاسم</span><b>${esc(v.name)}</b></div>
+      <div class="kv"><span>الموبايل</span><b dir="ltr">${esc(v.phone)}</b></div>
+      <div class="kv"><span>العنوان</span><b>${esc(v.address)}</b></div>
+      <div class="kv"><span>اليوم</span><b>${fmtDate(v.date)}${v.time?' · '+esc(v.time):''}</b></div>
+      <a class="btn wa" style="margin-top:12px" href="${wa(c.phone,msg)}" target="_blank">${ic('chat')} ابعتها على واتساب العيادة</a>
+      <button class="btn" style="margin-top:10px" onclick="go('')">رجوع للعيادة</button>
+    </div>
+  </main>`;
+}
+function setVisitStatus(id,st){
+  const v=DB.visits.find(x=>x.id===id);if(!v)return;
+  v.status=st;save();push({action:'visitstatus',id:id,status:st});toast(st==='done'?'تم':'اتلغى');render();
+}
+function visitCard(v){
+  const c=DB.clinic;
+  const msg='زيارة منزلية — '+c.name+'\nالمريض: '+v.name+'\nالموبايل: '+v.phone+'\nالعنوان: '+v.address+'\nاليوم: '+fmtDate(v.date)+(v.time?' · '+v.time:'');
+  return `<div class="card" style="margin-bottom:10px;border-color:rgba(240,193,75,.45)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div><div class="t" style="font-weight:800">${esc(v.name)}</div>
+      <div class="s" style="font-size:12px;color:var(--muted)" dir="ltr">${esc(v.phone)}</div></div>
+      <span class="badge wait">زيارة منزلية</span>
+    </div>
+    <div style="font-size:13px;margin:8px 0">${ic('pin',15)} ${esc(v.address)}</div>
+    <div style="font-size:12.5px;color:var(--muted)">${fmtDate(v.date)}${v.time?' · '+esc(v.time):''}${v.note?' · '+esc(v.note):''}</div>
+    <div class="row2" style="margin-top:10px">
+      <a class="btn wa sm" style="width:100%" href="${wa(v.phone,msg)}" target="_blank">${ic('chat')} واتساب</a>
+      <button class="btn sm" style="width:100%" onclick="setVisitStatus('${v.id}','done')">تم</button>
+    </div>
+  </div>`;
+}
 async function changePass(){
   const o=($('#pOld')&&$('#pOld').value)||'',n=($('#pNew')&&$('#pNew').value)||'';
   if(n.length<6)return toast('كلمة السر الجديدة ٦ حروف على الأقل');
@@ -821,6 +908,7 @@ function render(){
   else if(a==='confirm')html=viewConfirm(b);
   else if(a==='mine')html=viewMine();
   else if(a==='register')html=viewRegister();
+  else if(a==='visit')html=b?viewVisitOk(b):viewVisitReq();
   else if(a==='doc'){
     if(!b)html=viewDoc();
     else if(b==='patients')html=viewPatients();
@@ -887,9 +975,9 @@ function setTok(t){try{ if(t)localStorage.setItem(TOK_KEY,t); else localStorage.
 function syncChip(txt,bad){
   let c=document.getElementById('syncchip');
   if(!c){c=document.createElement('div');c.id='syncchip';
-    c.style.cssText='position:fixed;inset-inline-start:10px;bottom:10px;z-index:99;font:600 11px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;background:#0b6b4f;color:#fff;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.18)';
+    c.style.cssText='position:fixed;inset-inline-start:10px;bottom:10px;z-index:99;font:600 11px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;background:#2a2109;color:#ffd77a;border:1px solid rgba(240,193,75,.5);pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.4)';
     document.body.appendChild(c);}
-  c.textContent=txt;c.style.background=bad?'#8a2b2b':'#0b6b4f';
+  c.textContent=txt;c.style.background=bad?'#2a0d0d':'#2a2109';
   clearTimeout(c._h);c.style.opacity='.95';
   c._h=setTimeout(()=>{c.style.opacity='.35';},4000);
 }
@@ -916,7 +1004,7 @@ function push(obj){
 }
 function mergeRemote(d){
   let changed=false;
-  ['appointments','patients','orders'].forEach(key=>{
+  ['appointments','patients','orders','visits'].forEach(key=>{
     const rem=(d&&d[key])||[];
     const map={};rem.forEach(o=>{if(o&&o.id)map[o.id]=o;});
     const out=[];
