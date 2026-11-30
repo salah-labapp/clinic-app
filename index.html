@@ -292,8 +292,15 @@ const seed=()=>({
 
 let DB=null;
 function load(){
-  try{const raw=localStorage.getItem(KEY);if(raw){DB=JSON.parse(raw);return;}}catch(e){}
-  DB=seed();save();
+  let ok=false;
+  try{
+    const raw=localStorage.getItem(KEY);
+    if(raw){
+      const d=JSON.parse(raw);
+      if(d&&typeof d==='object'&&d.clinic&&typeof d.clinic.name==='string'&&Array.isArray(d.appointments)&&Array.isArray(d.patients)&&Array.isArray(d.orders)&&Array.isArray(d.visits)){DB=d;ok=true;}
+    }
+  }catch(e){}
+  if(!ok){DB=seed();save();}
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(e){}
   try{bc&&bc.postMessage({t:'sync'});}catch(e){}}
@@ -633,7 +640,7 @@ async function docLogin(){
       await pull(); if(/^#\/doc/.test(location.hash))render(); else go('doc');
     } else if(r&&r.error==='pending'){ toast('حسابك مستني موافقة صاحب العيادة'); }
     else { toast('الرقم أو كلمة السر غلط'); }
-  }catch(e){ toast('مش قادر أوصل للسيرفر'); }
+  }catch(e){ toast('مش قادر أوصل للسيرفر — جرّب شبكة أو واي فاي تاني'); }
   if(b){b.disabled=false;b.textContent='دخول';}
 }
 let regOut=null;
@@ -683,7 +690,7 @@ async function docRegister(){
     else if(r&&r.error==='phone'){ toast('رقم الموبايل مش صح'); }
     else if(r&&r.error==='pass'){ toast('كلمة السر ٦ حروف على الأقل'); }
     else { toast('التسجيل مش ناجح — حاول تاني'); }
-  }catch(e){ toast('مش قادر أوصل للسيرفر'); }
+  }catch(e){ toast('مش قادر أوصل للسيرفر — جرّب شبكة أو واي فاي تاني'); }
 }
 async function checkReg(){
   const ph=(regOut&&regOut.phone)||(localStorage.getItem('eyadatik_last_phone')||'');
@@ -936,7 +943,7 @@ async function changePass(){
     else if(r&&r.error==='old')toast('كلمة السر القديمة غلط');
     else if(r&&r.error==='pass')toast('كلمة السر الجديدة ٦ حروف على الأقل');
     else toast('مش قادر أغير كلمة السر');
-  }catch(e){toast('مش قادر أوصل للسيرفر');}
+  }catch(e){toast('مش قادر أوصل للسيرفر — جرّب شبكة أو واي فاي تاني');}
 }
 function viewSettings(){
   if(!isDoc())return viewDocLogin();
@@ -1007,7 +1014,7 @@ function exportData(){
 function resetDemo(){if(confirm('هترجع البيانات التجريبية وتتمسح اللي انت عملته؟')){localStorage.removeItem(KEY);localStorage.removeItem('eyadatik_phone');DB=seed();save();push({action:'seed',data:{appointments:DB.appointments,patients:DB.patients,orders:DB.orders}});toast('رجعت البيانات التجريبية');go('');}}
 
 /* ====== الراوتر ====== */
-function render(){
+function renderView(){
   const h=(location.hash||'#/').replace(/^#\/?/,'');
   const parts=h.split('/').filter(Boolean);
   const a=parts[0]||'',b=parts[1]||'',c=parts[2]||'';
@@ -1031,7 +1038,16 @@ function render(){
   } else html=viewHome();
   $('#top').innerHTML='';
   $('#view').innerHTML=html;
-  document.title=DB.clinic.name+' · عيادتك';
+  document.title=((DB.clinic&&DB.clinic.name)||'عيادتك')+' · عيادتك';
+}
+function render(){
+  try{renderView();return;}catch(e){}
+  try{DB=seed();save();renderView();return;}catch(e){}
+  staticFallback();
+}
+function staticFallback(){
+  const v=document.getElementById('view');
+  if(v&&!v.innerHTML)v.innerHTML='<main><div class="card" style="margin:40px 14px;text-align:center"><div class="big" style="font-size:18px;margin-bottom:8px">التطبيق وقف عن التحميل</div><div style="color:var(--muted);font-size:13px;margin-bottom:12px">مشكلة مؤقتة في البيانات المحفوظة على الجهاز</div><button class="btn primary" onclick="try{localStorage.clear()}catch(e){}location.hash=\'#/\';location.reload()">إعادة تشغيل التطبيق</button></div></main>';
 }
 window.addEventListener('hashchange',render);
 window.addEventListener('storage',e=>{if(e.key===KEY){try{DB=JSON.parse(e.newValue);render();}catch(err){}}});
