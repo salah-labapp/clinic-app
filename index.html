@@ -1212,9 +1212,8 @@ function staticFallback(){
 window.addEventListener('hashchange',render);
 window.addEventListener('storage',e=>{if(e.key===KEY){try{DB=JSON.parse(e.newValue);render();}catch(err){}}});
 try{load();}catch(e){}
-function boot(){try{if(!document.getElementById('view')||!document.getElementById('view').innerHTML)render();}catch(e){}}
-boot();
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);
+function boot(){try{render();}catch(e){}}
+if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',boot);}else{setTimeout(boot,0);}
 setTimeout(boot,400);setTimeout(boot,1500);
 </script>
 
