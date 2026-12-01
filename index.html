@@ -1193,13 +1193,11 @@ function mergeMine(list){
 function phoneLocal(){try{return localStorage.getItem('eyadatik_phone')||'';}catch(e){return '';}}
 async function pull(){
   if(!SYNC_ON||syncBusy)return;
-  const t=tok(), ph=phoneLocal();
-  let ks={};try{ks=JSON.parse(localStorage.getItem('eyadatik_keys')||'{}');}catch(e){}
-  const myKey=ks[ph]||'';
-  if(!t&&!(ph&&myKey))return;
+  const t=tok();
+  if(!t)return;
   syncBusy=true;
   try{
-    const r=await api(t?{action:'sync',token:t}:{action:'lookup',phone:ph,key:myKey});
+    const r=await api({action:'sync',token:t});
     if(r&&r.ok){
       let changed=false;
       if(r.profile)applyClinic(r.profile);
