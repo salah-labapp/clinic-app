@@ -1242,7 +1242,9 @@ async function loadClinics(){
   try{
     const r=await jsonp(SYNC_URL+'?clinics=1&t='+Date.now());
     if(r&&r.ok&&r.clinics){
+      const prevCl=JSON.stringify(CLINICS);
       CLINICS=r.clinics;
+      if(JSON.stringify(CLINICS)!==prevCl&&/^#\/docs/.test(location.hash)){try{render();}catch(e){}}
       if(!tok()){
         const focus=(document.activeElement&&document.activeElement.tagName)||'';
         const quiet=!/^(INPUT|TEXTAREA|SELECT)$/.test(focus);
