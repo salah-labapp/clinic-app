@@ -1,5 +1,5 @@
 // خدمة العمل دون اتصال - عيادتك
-const V = 'eyadatik-v3';
+const V = 'eyadatik-v4';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
