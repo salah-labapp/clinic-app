@@ -263,7 +263,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(240,193,75,.45);b
 const KEY='eyadatik_v1';
 const $=(s,r=document)=>r.querySelector(s);
 const el=(h)=>{const d=document.createElement('div');d.innerHTML=h.trim();return d.firstElementChild;};
-const uid=()=>Math.random().toString(36).slice(2,9);
+const uid=()=>{try{const a=new Uint8Array(10);crypto.getRandomValues(a);return Array.from(a).map(x=>('0'+x.toString(16)).slice(-2)).join('');}catch(e){return Math.random().toString(36).slice(2,9)+Date.now().toString(36);}};
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=(n)=>String(n).padStart(2,'0');
 const iso=(d)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
@@ -318,8 +318,8 @@ function nextCode(){DB.seq=(DB.seq||1)+1;return 'A-'+DB.seq;}
 function dayList(n){const out=[];const ds=(DB.clinic&&DB.clinic.days)||null;for(let i=0;i<n;i++){const d=new Date();d.setDate(d.getDate()+i);if(ds&&ds.indexOf(d.getDay())<0)continue;out.push(iso(d));}return out;}
 
 /* ====== الواجهة: المريض ====== */
-function topbar(kind){
-  const c=DB.clinic;
+function topbar(kind,cl){
+  const c=cl||DB.clinic;
   if(kind==='doc'){
     const bt=backTarget();
     return `<div class="top"><div class="row">
@@ -486,15 +486,34 @@ function viewHome(){
   </main>`;
 }
 
-let booking={date:todayISO(),time:'',name:'',phone:''};
+let booking={date:todayISO(),time:'',name:'',phone:'',clinicId:''};
+function myClinics(){try{const l=(DB.clinics||[]);const d=activeDoc();
+  return l.filter(c=>!c.doc||String(c.doc)===String(d));}catch(e){return [];}}
+function activeClinic(){const l=myClinics();return l.find(c=>String(c.clinicId)===String(booking.clinicId))||l[0]||null;}
+function pickClinic(id){booking.clinicId=id;booking.time='';render();}
 function viewBook(){
   const days=dayList(14);
   const taken=takenMap(booking.date);
   const slots=slotsFor(booking.date);
-  return `${topbar()}
-  <main>
+  const cl=myClinics();
+  const chosen=activeClinic();
+  if(cl.length===1&&!booking.clinicId)booking.clinicId=String(cl[0].clinicId||'');
+  const hdr=cl.length>1?{name:(DB.clinic.doctor||DB.clinic.name),spec:'عيادات متعددة',address:''}:null;
+  const picker=cl.length>1?`
     <div class="sec">
-      <h2>اختار اليوم</h2>
+      <h2>اختار العيادة</h2>
+      ${cl.map(c=>`<div class="card" style="display:flex;gap:12px;align-items:center;margin-bottom:8px;${String(c.clinicId)===String(booking.clinicId)?'border-color:rgba(240,193,75,.75)':''}" onclick="pickClinic('${esc(c.clinicId)}')">
+        <div style="width:36px;height:36px;border-radius:11px;background:rgba(240,193,75,.14);display:flex;align-items:center;justify-content:center;flex:0 0 auto">${ic('pin',20)}</div>
+        <div style="flex:1"><div style="font-weight:800">${esc(c.clinic||'عيادة')}</div>
+          <div style="color:var(--muted);font-size:12.5px">${esc(c.area||c.address||'')}</div></div>
+        ${String(c.clinicId)===String(booking.clinicId)?`<span class="badge in">مختارة</span>`:''}
+      </div>`).join('')}
+    </div>`:'';
+  return `${topbar(null,hdr)}
+  <main>
+    ${picker}
+    <div class="sec">
+      <h2>اختار اليوم${chosen?' — '+esc(chosen.clinic||''):''}</h2>
       <div class="days">${days.map(d=>`<button class="day ${d===booking.date?'on':''}" onclick="pickDay('${d}')"><b>${relDay(d)}</b><span>${fmtDate(d)}</span></button>`).join('')}</div>
     </div>
     <div class="sec">
@@ -512,7 +531,7 @@ function viewBook(){
         <div class="field" style="margin-bottom:0"><label>رقم الموبايل (واتساب)</label><input id="fPhone" value="${esc(booking.phone)}" inputmode="tel" placeholder="01xxxxxxxxx"></div>
       </div>
     </div>
-    <button class="btn primary" onclick="doBook()">تأكيد الحجز${booking.time?' · '+booking.time:''}</button>
+    <button class="btn primary" onclick="doBook()">تأكيد الحجز${booking.time?' · '+booking.time:''}${chosen?' · '+esc(chosen.clinic||''):''}</button>
     <div class="footer">الحجز مجاني · الدفع في العيادة</div>
   </main>`;
 }
@@ -523,26 +542,92 @@ async function doBook(){
   if(!booking.time)return toast('اختار الساعة الأول');
   if(booking.name.length<3)return toast('اكتب اسمك');
   if(!/^01[0-9]{9}$/.test(booking.phone.replace(/\s/g,'')))return toast('رقم الموبايل مش صح (١١ رقم)');
+  const cl2=myClinics();
+  if(cl2.length>1&&!booking.clinicId)return toast('اختار العيادة الأول');
   const patient=DB.patients.find(p=>p.phone===booking.phone)||null;
-  const appt={id:uid(),doc:activeDoc(),code:nextCode(),name:booking.name,phone:booking.phone,patientId:patient?patient.id:null,date:booking.date,time:booking.time,status:'wait',created:Date.now()};
+  const clinicId=booking.clinicId||(cl2.length===1?String(cl2[0].clinicId||''):'');
+  const appt={id:uid(),doc:activeDoc(),clinicId:clinicId,code:nextCode(),name:booking.name,phone:booking.phone,patientId:patient?patient.id:null,date:booking.date,time:booking.time,status:'wait',created:Date.now()};
   DB.appointments.push(appt);save();
   try{localStorage.setItem('eyadatik_phone',booking.phone);}catch(e){}
-  if(SYNC_ON){
-    try{
-      const r=await api({action:'book',appt});
-      if(r&&r.ok&&r.key){appt.key=r.key;
-        try{const ks=JSON.parse(localStorage.getItem('eyadatik_keys')||'{}');ks[booking.phone]=r.key;localStorage.setItem('eyadatik_keys',JSON.stringify(ks));}catch(e){}
-        save();}
-      else push({action:'book',appt});
-    }catch(e){push({action:'book',appt});}
-  }
-  location.hash='#/confirm/'+appt.id;
+  if(!SYNC_ON){ location.hash='#/confirm/'+appt.id; return; }
+  const res=await sendBook(appt,0);
+  if(res==='update'){location.hash='#/update';return;}
+  location.hash=(res==='ok'?'#/confirm/':'#/pending/')+appt.id;
+}
+/* Sends a booking and retries with the SAME appt id, so an ambiguous timeout
+   followed by a retry can never create a duplicate (the server dedupes by id). */
+async function sendBook(appt,tries){
+  tries=tries||0;
+  appt.pending=true;save();
+  try{
+    const r=await api({action:'book',appt});
+    if(r&&r.ok&&r.key){
+      appt.key=r.key; if(r.code)appt.code=r.code;
+      appt.pending=false; save();
+      try{const ks=JSON.parse(localStorage.getItem('eyadatik_keys')||'{}');ks[appt.phone]=r.key;localStorage.setItem('eyadatik_keys',JSON.stringify(ks));}catch(e){}
+      syncChip('✓ اتحفظ',false);
+      return 'ok';
+    }
+    if(r&&r.error==='clinic_required'){appt.needsUpdate=true;save();return 'update';}
+    if(r&&r.error==='locked')return 'pending';
+    if(r&&r.error==='idconflict')return 'pending';
+    if(r&&r.error==='noclinc')return 'pending';
+  }catch(e){}
+  if(tries<2){ await new Promise(z=>setTimeout(z,1500*(tries+1))); return sendBook(appt,tries+1); }
+  return 'pending';
+}
+async function retryBook(id){
+  const a=DB.appointments.find(x=>x.id===id);if(!a)return go('');
+  toast('بنحاول تاني…');
+  const res=await sendBook(a,0);
+  if(res==='ok'){ location.hash='#/confirm/'+id; render(); }
+  else if(res==='update'){ location.hash='#/update'; render(); }
+  else toast('لسه مش قادر — جرّب تاني بعد شوية');
+}
+function viewUpdate(){
+  return `${topbar()}
+  <main>
+    <div class="card center" style="padding:26px 18px">
+      <div style="font-size:44px;line-height:1">${ic('dl',46)}</div>
+      <div class="big" style="margin-top:8px">حدّث التطبيق الأول</div>
+      <div style="color:var(--muted);font-size:13px">السيرفر رفض الطلب لأن العيادة مش محددة — الحجز مش اتسجل</div>
+    </div>
+    <div style="margin-top:12px">
+      <button class="btn primary" onclick="location.reload()">إعادة تحميل التطبيق</button>
+    </div>
+    <div style="margin-top:10px">
+      <a class="btn" href="${wa(DB.clinic.phone,'عايز أحجز معاد')}" target="_blank">${ic('chat')} كلم العيادة</a>
+    </div>
+    <div class="note info" style="margin-top:14px">بعد التحديث اختار العيادة وكمّل الحجز عادي.</div>
+  </main>`;
+}
+function viewPending(id){
+  const a=DB.appointments.find(x=>x.id===id)||null;
+  return `${topbar()}
+  <main>
+    <div class="card center" style="padding:26px 18px">
+      <div style="font-size:44px;line-height:1">${ic('clock',46)}</div>
+      <div class="big" style="margin-top:8px">الحجز لسه مش متأكد</div>
+      <div style="color:var(--muted);font-size:13px">النت قطع قبل ما نتأكد إن العيادة استلمت الحجز</div>
+      ${a?`<div class="hr"></div>
+      <div class="kv"><span>اليوم</span><b>${dayName(a.date)} ${fmtDate(a.date)}</b></div>
+      <div class="kv"><span>الساعة</span><b dir="ltr">${esc(a.time)}</b></div>`:''}
+    </div>
+    <div style="margin-top:12px">
+      <button class="btn primary" onclick="retryBook('${esc(id)}')">جرّب تبعت الحجز تاني</button>
+    </div>
+    <div class="row2" style="margin-top:10px">
+      <button class="btn ghost" onclick="go('')">الرئيسية</button>
+    </div>
+    <div class="note info" style="margin-top:14px">متقلقش — لو الحجز اتسجل فعلاً، إعادة الإرسال مش هتعمل حجز مكرر.</div>
+  </main>`;
 }
 function viewConfirm(id){
   const a=DB.appointments.find(x=>x.id===id);if(!a)return viewHome();
-  const c=DB.clinic;
+  const ac=(DB.clinics||[]).find(x=>String(x.clinicId)===String(a.clinicId))||null;
+  const c=ac?Object.assign({},DB.clinic,{name:ac.clinic||DB.clinic.name,address:ac.address||DB.clinic.address,area:ac.area||''}):DB.clinic;
   const msg=`حجز معاد في ${c.name}\nالاسم: ${a.name}\nاليوم: ${dayName(a.date)} ${fmtDate(a.date)}\nالساعة: ${a.time}\nكود الحجز: ${a.code}`;
-  return `${topbar()}
+  return `${topbar(null,c)}
   <main>
     <div class="card center" style="padding:26px 18px">
       <div style="font-size:44px;line-height:1">${ic('check',46)}</div>
@@ -664,6 +749,7 @@ async function docLogin(){
       setTok(r.token);
       try{localStorage.setItem('eyadatik_doc_phone',ph);localStorage.setItem('eyadatik_last_phone',ph);}catch(e){}
       if(r.profile)applyClinic(r.profile);
+      if(r.clinics&&r.clinics.length)DB.clinics=r.clinics;
       toast('أهلاً د. '+String((r.profile&&r.profile.name)||'').replace('د. ',''));
       await pull(); if(/^#\/doc/.test(location.hash))render(); else go('doc');
     } else if(r&&r.error==='pending'){ toast('حسابك مستني موافقة صاحب العيادة'); }
@@ -731,13 +817,23 @@ function docTabs(active){
   const items=[['doc','اليوم','cal'],['doc/patients','المرضى','users'],['doc/labs','التحاليل','flask'],['doc/settings','الإعدادات','gear']];
   return `<div class="tabbar">${items.map(([p,l,i])=>`<a class="${active===p?'on':''}" href="#/${p}"><b>${ic(i,21)}</b>${l}</a>`).join('')}</div>`;
 }
+function docClinics(){return (DB.clinics||[]).filter(c=>!c.doc||String(c.doc)===String(localStorage.getItem('eyadatik_doc_phone')||c.doc));}
+function docClinicSel(){const l=docClinics();const s=sessionStorage.getItem('docClinic')||'';return l.find(c=>String(c.clinicId)===String(s))||l[0]||null;}
+function setDocClinic(id){sessionStorage.setItem('docClinic',String(id));render();}
 function viewDoc(){
   if(!isDoc())return viewDocLogin();
   const t=todayISO();
-  const list=DB.appointments.filter(a=>a.date===t&&a.status!=='cancel').sort((a,b)=>a.time.localeCompare(b.time));
+  const dcl=docClinics(),sel=docClinicSel();
+  const switcher=dcl.length?`
+    <div class="sec" style="display:flex;gap:8px;overflow:auto;padding-bottom:6px">
+      ${dcl.map(c=>`<button class="btn sm ${sel&&String(c.clinicId)===String(sel.clinicId)?'primary':''}" style="flex:0 0 auto" onclick="setDocClinic('${esc(c.clinicId)}')">${esc(c.clinic||'عيادة')}</button>`).join('')}
+      <button class="btn sm" style="flex:0 0 auto" onclick="go('doc/newclinic')">+ عيادة</button>
+    </div>`:'';
+  const list=DB.appointments.filter(a=>a.date===t&&a.status!=='cancel'&&(!sel||!a.clinicId||String(a.clinicId)===String(sel.clinicId))).sort((a,b)=>a.time.localeCompare(b.time));
   const st={wait:list.filter(a=>a.status==='wait').length,in:list.filter(a=>a.status==='in').length,done:list.filter(a=>a.status==='done').length};
   return `${topbar('doc')}
   <main>
+    ${switcher}
     ${DB.visits.filter(v=>v.status==='new').length?`<div class="sec"><h2>طلبات زيارة منزلية</h2>${DB.visits.filter(v=>v.status==='new').map(visitCard).join('')}</div>`:''}
     <div class="stats">
       <div class="stat"><b>${list.length}</b><span>مواعيد النهارده</span></div>
@@ -760,6 +856,37 @@ function viewDoc(){
 }
 function setStatus(id,s){const a=DB.appointments.find(x=>x.id===id);if(a){a.status=s;save();push({action:'status',id:id,status:s});render();}}
 
+function viewNewClinic(){
+  if(!isDoc())return viewDocLogin();
+  return `${topbar('doc')}
+  <main>
+    <div class="card">
+      <div class="big" style="font-size:18px;margin-bottom:10px">عيادة جديدة</div>
+      <div class="field"><label>اسم العيادة</label><input id="ncName" placeholder="مثال: عيادة المنصورة"></div>
+      <div class="field"><label>المنطقة / المدينة</label><input id="ncArea" placeholder="مثال: المنصورة"></div>
+      <div class="field"><label>العنوان بالتفصيل</label><input id="ncAddr" placeholder="شارع الجيش - الدور الثاني"></div>
+      <div class="field"><label>التخصص</label><input id="ncSpec" value="${esc(DB.clinic&&DB.clinic.spec||'')}"></div>
+      <div class="row2">
+        <div class="field"><label>من</label><input id="ncOpen" value="16:00" dir="ltr"></div>
+        <div class="field"><label>لـ</label><input id="ncClose" value="21:00" dir="ltr"></div>
+      </div>
+      <div class="field" style="margin-bottom:0"><label>مدة الكشف (دقيقة)</label><input id="ncSlot" value="20" inputmode="numeric" dir="ltr"></div>
+    </div>
+    <button class="btn primary" style="margin-top:12px" onclick="addClinic()">إضافة العيادة</button>
+    <div class="note info" style="margin-top:12px">كل عيادة بمواعيدها وعنوانها. الحساب وكلمة السر هما هما.</div>
+  </main>`;
+}
+async function addClinic(){
+  const nm=($('#ncName').value||'').trim();
+  if(nm.length<3)return toast('اكتب اسم العيادة');
+  const clinic={name:nm,area:$('#ncArea').value.trim(),address:$('#ncAddr').value.trim(),spec:$('#ncSpec').value.trim(),
+    open:$('#ncOpen').value.trim()||'16:00',close:$('#ncClose').value.trim()||'21:00',slotMin:parseInt($('#ncSlot').value,10)||20};
+  try{
+    const r=await api({action:'addclinic',token:tok(),clinic});
+    if(r&&r.ok){toast('تمت إضافة العيادة');await pull();go('doc');}
+    else toast('مش قادر أضيف العيادة — حاول تاني');
+  }catch(e){toast('مش قادر أوصل للسيرفر');}
+}
 function viewPatients(){
   if(!isDoc())return viewDocLogin();
   const q=(sessionStorage.getItem('pq')||'');
@@ -1049,6 +1176,8 @@ function renderView(){
   else if(a==='docs')html=viewDocs();
   else if(a==='book')html=viewBook();
   else if(a==='confirm')html=viewConfirm(b);
+  else if(a==='pending')html=viewPending(b);
+  else if(a==='update')html=viewUpdate();
   else if(a==='mine')html=viewMine();
   else if(a==='register')html=viewRegister();
   else if(a==='c'){const cl=CLINICS.find(x=>x.doc===b);if(cl)applyClinic(cl);else{DB.clinic=seed().clinic;save();}html=viewHome();}
@@ -1060,6 +1189,7 @@ function renderView(){
     else if(b==='visit')html=viewVisit(c);
     else if(b==='labs')html=viewLabs();
     else if(b==='settings')html=viewSettings();
+    else if(b==='newclinic')html=viewNewClinic();
     else html=viewDoc();
   } else html=viewHome();
   $('#top').innerHTML='';
@@ -1096,6 +1226,7 @@ function tok(){try{return localStorage.getItem(TOK_KEY)||'';}catch(e){return '';
 function activeDoc(){return (DB&&DB.clinic&&DB.clinic.doc)||(CLINICS[0]&&CLINICS[0].doc)||'';}
 function applyClinic(c){
   if(!c)return;
+  try{if(c.doc&&CLINICS&&CLINICS.length){DB.clinics=CLINICS.filter(x=>String(x.doc)===String(c.doc));}}catch(e){}
   DB.clinic=Object.assign({},DB.clinic,{
     doc:c.doc||DB.clinic.doc, name:c.clinic||DB.clinic.name, doctor:c.name||DB.clinic.doctor,
     spec:c.spec||DB.clinic.spec, address:c.address||DB.clinic.address, phone:c.phone||DB.clinic.phone,
@@ -1201,6 +1332,7 @@ async function pull(){
     if(r&&r.ok){
       let changed=false;
       if(r.profile)applyClinic(r.profile);
+      if(r.clinics&&r.clinics.length)DB.clinics=r.clinics;
       if(r.data){
         const d=r.data;
         const empty=!(d.appointments&&d.appointments.length)&&!(d.patients&&d.patients.length)&&!(d.orders&&d.orders.length);
