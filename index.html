@@ -518,15 +518,24 @@ function viewBook(){
 }
 function pickDay(d){booking.date=d;booking.time='';render();}
 function pickTime(t){booking.time=t;render();}
-function doBook(){
+async function doBook(){
   booking.name=$('#fName').value.trim();booking.phone=$('#fPhone').value.trim();
   if(!booking.time)return toast('اختار الساعة الأول');
   if(booking.name.length<3)return toast('اكتب اسمك');
   if(!/^01[0-9]{9}$/.test(booking.phone.replace(/\s/g,'')))return toast('رقم الموبايل مش صح (١١ رقم)');
   const patient=DB.patients.find(p=>p.phone===booking.phone)||null;
   const appt={id:uid(),doc:activeDoc(),code:nextCode(),name:booking.name,phone:booking.phone,patientId:patient?patient.id:null,date:booking.date,time:booking.time,status:'wait',created:Date.now()};
-  DB.appointments.push(appt);save();push({action:'book',appt});
+  DB.appointments.push(appt);save();
   try{localStorage.setItem('eyadatik_phone',booking.phone);}catch(e){}
+  if(SYNC_ON){
+    try{
+      const r=await api({action:'book',appt});
+      if(r&&r.ok&&r.key){appt.key=r.key;
+        try{const ks=JSON.parse(localStorage.getItem('eyadatik_keys')||'{}');ks[booking.phone]=r.key;localStorage.setItem('eyadatik_keys',JSON.stringify(ks));}catch(e){}
+        save();}
+      else push({action:'book',appt});
+    }catch(e){push({action:'book',appt});}
+  }
   location.hash='#/confirm/'+appt.id;
 }
 function viewConfirm(id){
@@ -540,6 +549,7 @@ function viewConfirm(id){
       <div class="big" style="margin-top:8px">تم الحجز</div>
       <div style="color:var(--muted);font-size:13px">احتفظ بكود الحجز واعرضه في الاستقبال</div>
       <div style="margin:16px 0"><span class="code" style="font-size:20px;padding:8px 16px">${esc(a.code)}</span></div>
+      ${a.key?`<div class="note info" style="margin:0 0 12px">رمز الاستعلام: <b dir="ltr" class="code">${esc(a.key)}</b><br>احفظه عشان تتابع حجزك من «مواعيدي» — من غيره محدش يقدر يشوف بياناتك</div>`:''}
       <div class="hr"></div>
       <div class="kv"><span>الاسم</span><b>${esc(a.name)}</b></div>
       <div class="kv"><span>اليوم</span><b>${dayName(a.date)} ${fmtDate(a.date)}</b></div>
@@ -556,17 +566,35 @@ function viewConfirm(id){
     <div class="note info" style="margin-top:14px">احتفظ بكود الحجز ده. ولو مش هتقدر تجي كلم العيادة عشان الميعاد يتفضى لحد تاني.</div>
   </main>`;
 }
+async function mineLookup(){
+  const ph=$('#mPhone').value.trim(),key=$('#mKey').value.trim().toUpperCase();
+  if(!/^01[0-9]{9}$/.test(ph.replace(/\s/g,'')))return toast('رقم الموبايل مش صح');
+  if(key.length<6)return toast('اكتب رمز الاستعلام اللي ظهر بعد الحجز');
+  try{localStorage.setItem('eyadatik_phone',ph);}catch(e){}
+  try{
+    const r=await api({action:'lookup',phone:ph,key});
+    if(r&&r.ok){
+      try{const ks=JSON.parse(localStorage.getItem('eyadatik_keys')||'{}');ks[ph]=key;localStorage.setItem('eyadatik_keys',JSON.stringify(ks));localStorage.setItem('eyadatik_mine',JSON.stringify(r.mine||[]));}catch(e){}
+      render();
+      if(!(r.mine&&r.mine.length))toast('مفيش حجوزات بالبيانات دي');
+    } else if(r&&r.error==='locked'){ toast('محاولات كتير غلط — جرّب بعد ربع ساعة'); }
+    else toast('حصلت مشكلة — حاول تاني');
+  }catch(e){ toast('مش قادر أوصل للسيرفر'); }
+}
 function viewMine(){
   const phone=(localStorage.getItem('eyadatik_phone')||'');
-  const mine=DB.appointments.filter(a=>a.phone===phone).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
+  let ks={};try{ks=JSON.parse(localStorage.getItem('eyadatik_keys')||'{}');}catch(e){}
+  let mine=[];try{mine=JSON.parse(localStorage.getItem('eyadatik_mine')||'[]');}catch(e){}
   return `${topbar()}
   <main>
     <div class="card">
       <div class="field"><label>رقم الموبايل اللي حجزت بيه</label><input id="mPhone" value="${esc(phone)}" inputmode="tel" placeholder="01xxxxxxxxx"></div>
-      <button class="btn primary" onclick="localStorage.setItem('eyadatik_phone',$('#mPhone').value.trim());render();">اعرض مواعيدي</button>
+      <div class="field"><label>رمز الاستعلام</label><input id="mKey" value="${esc(ks[phone]||'')}" placeholder="الرمز اللي ظهر بعد الحجز" dir="ltr" style="text-transform:uppercase"></div>
+      <button class="btn primary" onclick="mineLookup()">اعرض مواعيدي</button>
+      <div style="color:var(--muted);font-size:12px;margin-top:8px">رمز الاستعلام بيظهر مرة واحدة بعد الحجز — بيحمي بياناتك من أي حد يعرف رقمك</div>
     </div>
     <div class="sec" style="margin-top:14px"><h2>الحجوزات</h2>
-      ${mine.length?mine.map(a=>`<div class="item"><div class="time">${esc(a.time)}</div><div class="grow"><div class="t">${dayName(a.date)} ${fmtDate(a.date)}</div><div class="s">كود ${esc(a.code)} · ${a.status==='cancel'?'ملغي':a.status==='done'?'تم':'محجوز'}</div></div></div>`).join(''):`<div class="card empty"><b>${ic("ticket",30)}</b>مفيش حجوزات بالرقم ده</div>`}
+      ${mine.length?mine.map(a=>`<div class="item"><div class="time">${esc(a.time)}</div><div class="grow"><div class="t">${dayName(a.date)} ${fmtDate(a.date)}</div><div class="s">كود ${esc(a.code)} · ${a.status==='cancel'?'ملغي':a.status==='done'?'تم':'محجوز'} · ${esc(a.clinic||'')}</div></div></div>`).join(''):`<div class="card empty"><b>${ic("ticket",30)}</b>مفيش حجوزات متسجلة</div>`}
     </div>
     <div style="margin-top:6px"><button class="btn" onclick="go('book')">احجز معاد جديد</button></div>
   </main>`;
@@ -631,7 +659,7 @@ async function docLogin(){
   if(pw.length<6)return toast('كلمة السر ٦ حروف على الأقل');
   const b=$('#docBtn'); if(b){b.disabled=true;b.textContent='بيتحقق...';}
   try{
-    const r=await jsonp(SYNC_URL+'?login=1&phone='+ph+'&pass='+encodeURIComponent(pw)+'&t='+Date.now());
+    const r=await api({action:'login',phone:ph,pass:pw});
     if(r&&r.ok&&r.token){
       setTok(r.token);
       try{localStorage.setItem('eyadatik_doc_phone',ph);localStorage.setItem('eyadatik_last_phone',ph);}catch(e){}
@@ -680,8 +708,7 @@ async function docRegister(){
   if(!/^01[0-9]{9}$/.test(ph))return toast('رقم الموبايل مش صح');
   if(pw.length<6)return toast('كلمة السر ٦ حروف على الأقل');
   try{
-    const r=await jsonp(SYNC_URL+'?register=1&phone='+ph+'&pass='+encodeURIComponent(pw)
-      +'&name='+encodeURIComponent(name)+'&clinic='+encodeURIComponent(clinic)+'&spec='+encodeURIComponent(spec)+'&t='+Date.now());
+    const r=await api({action:'register',phone:ph,pass:pw,name:name,clinic:clinic,spec:spec});
     if(r&&r.ok){
       try{localStorage.setItem('eyadatik_last_phone',ph);}catch(e){}
       if(r.status==='active'){ toast('اتفتح حسابك — سجّل دخول'); go('doc'); }
@@ -695,7 +722,7 @@ async function docRegister(){
 async function checkReg(){
   const ph=(regOut&&regOut.phone)||(localStorage.getItem('eyadatik_last_phone')||'');
   try{
-    const r=await jsonp(SYNC_URL+'?regcode='+encodeURIComponent(ph)+'&t='+Date.now());
+    const r=await api({action:'regcode',phone:ph});
     if(r&&r.status==='active'){ regOut=null; toast('اتفعّل — سجّل دخول'); go('doc'); }
     else toast('لسه مستني موافقة صاحب العيادة');
   }catch(e){ toast('حاول تاني'); }
@@ -937,8 +964,7 @@ async function changePass(){
   if(n.length<6)return toast('كلمة السر الجديدة ٦ حروف على الأقل');
   const t=tok(); if(!t)return toast('سجّل دخول الأول');
   try{
-    const r=await jsonp(SYNC_URL+'?setpass=1&token='+encodeURIComponent(t)
-      +'&old='+encodeURIComponent(o)+'&new='+encodeURIComponent(n)+'&t='+Date.now());
+    const r=await api({action:'setpass',token:t,old:o,new:n});
     if(r&&r.ok){toast('اتغيرت كلمة السر');if($('#pOld'))$('#pOld').value='';if($('#pNew'))$('#pNew').value='';}
     else if(r&&r.error==='old')toast('كلمة السر القديمة غلط');
     else if(r&&r.error==='pass')toast('كلمة السر الجديدة ٦ حروف على الأقل');
@@ -1120,6 +1146,12 @@ function jsonp(url){
     document.head.appendChild(sc);
   });
 }
+async function api(obj){
+  const res=await fetch(SYNC_URL,{method:'POST',credentials:'omit',
+    headers:{'Content-Type':'text/plain;charset=UTF-8'},
+    body:JSON.stringify(obj)});
+  return res.json();
+}
 function push(obj){
   if(!SYNC_ON)return;
   const t=tok(); if(t&&!obj.token)obj.token=t;
@@ -1162,11 +1194,12 @@ function phoneLocal(){try{return localStorage.getItem('eyadatik_phone')||'';}cat
 async function pull(){
   if(!SYNC_ON||syncBusy)return;
   const t=tok(), ph=phoneLocal();
-  if(!t&&!ph)return;
+  let ks={};try{ks=JSON.parse(localStorage.getItem('eyadatik_keys')||'{}');}catch(e){}
+  const myKey=ks[ph]||'';
+  if(!t&&!(ph&&myKey))return;
   syncBusy=true;
   try{
-    const base=t?SYNC_URL+'?token='+encodeURIComponent(t):SYNC_URL+'?phone='+encodeURIComponent(ph);
-    const r=await jsonp(base+'&t='+Date.now());
+    const r=await api(t?{action:'sync',token:t}:{action:'lookup',phone:ph,key:myKey});
     if(r&&r.ok){
       let changed=false;
       if(r.profile)applyClinic(r.profile);
@@ -1177,7 +1210,7 @@ async function pull(){
           syncSeeded=true;
           push({action:'seed',data:{appointments:DB.appointments,patients:DB.patients,orders:DB.orders}});
         } else { syncSeeded=true; changed=mergeRemote(d); }
-      } else if(r.mine){ changed=mergeMine(r.mine); }
+      } else if(r.mine){ try{localStorage.setItem('eyadatik_mine',JSON.stringify(r.mine));}catch(e){} changed=true; }
       const focus=(document.activeElement&&document.activeElement.tagName)||'';
       if(changed){save();if(!/^(INPUT|TEXTAREA|SELECT)$/.test(focus))render();}
       syncChip('✓ متزامن',false);
