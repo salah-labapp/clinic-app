@@ -541,7 +541,7 @@ async function doBook(){
   if(!/^01[0-9]{9}$/.test(booking.phone.replace(/\s/g,'')))return toast('رقم الموبايل مش صح (١١ رقم)');
   const cl2=myClinics();
   if(cl2.length>1&&!booking.clinicId)return toast('اختار العيادة الأول');
-  const patient=DB.patients.find(p=>p.phone===booking.phone)||null;
+  const patient=DB.patients.find(p=>p.phone===booking.phone&&(!p.clinicId||!booking.clinicId||String(p.clinicId)===String(booking.clinicId)))||null;
   const clinicId=booking.clinicId||(cl2.length===1?String(cl2[0].clinicId||''):'');
   const appt={id:uid(),doc:activeDoc(),clinicId:clinicId,code:nextCode(),name:booking.name,phone:booking.phone,patientId:patient?patient.id:null,date:booking.date,time:booking.time,status:'wait',created:Date.now()};
   DB.appointments.push(appt);save();
@@ -823,6 +823,8 @@ function docTabs(active){
 }
 function docClinics(){return (DB.clinics||[]).filter(c=>!c.doc||String(c.doc)===String(localStorage.getItem('eyadatik_doc_phone')||c.doc));}
 function docClinicSel(){const l=docClinics();const s=sessionStorage.getItem('docClinic')||'';return l.find(c=>String(c.clinicId)===String(s))||l[0]||null;}
+function cid(){const c=docClinicSel();return c?String(c.clinicId):'';}
+function inCl(x){const c=docClinicSel();return !c||!x.clinicId||String(x.clinicId)===String(c.clinicId);}
 function setDocClinic(id){sessionStorage.setItem('docClinic',String(id));render();}
 function viewDoc(){
   if(!isDoc())return viewDocLogin();
@@ -838,7 +840,7 @@ function viewDoc(){
   return `${topbar('doc')}
   <main>
     ${switcher}
-    ${DB.visits.filter(v=>v.status==='new').length?`<div class="sec"><h2>طلبات زيارة منزلية</h2>${DB.visits.filter(v=>v.status==='new').map(visitCard).join('')}</div>`:''}
+    ${DB.visits.filter(v=>v.status==='new'&&inCl(v)).length?`<div class="sec"><h2>طلبات زيارة منزلية</h2>${DB.visits.filter(v=>v.status==='new'&&inCl(v)).map(visitCard).join('')}</div>`:''}
     <div class="stats">
       <div class="stat"><b>${list.length}</b><span>مواعيد النهارده</span></div>
       <div class="stat"><b>${st.wait}</b><span>منتظر</span></div>
@@ -894,7 +896,7 @@ async function addClinic(){
 function viewPatients(){
   if(!isDoc())return viewDocLogin();
   const q=(sessionStorage.getItem('pq')||'');
-  const list=DB.patients.filter(p=>!q||p.name.includes(q)||p.phone.includes(q));
+  const list=DB.patients.filter(p=>inCl(p)&&(!q||p.name.includes(q)||p.phone.includes(q)));
   return `${topbar('doc')}
   <main>
     <div class="field"><input placeholder="دوّر بالاسم أو الموبايل" value="${esc(q)}" oninput="sessionStorage.setItem('pq',this.value);render()"></div>
@@ -970,7 +972,7 @@ function saveVisit(id){
   if(!p){
     const name=($('#nName')&&$('#nName').value||'').trim();const phone=($('#nPhone')&&$('#nPhone').value||'').trim();
     if(name.length<3)return toast('اكتب اسم المريض');
-    p={id:uid(),name,phone,age:($('#nAge')&&$('#nAge').value)||'',sex:'',file:String(1045+DB.patients.length),visits:[],labs:[]};
+    p={id:uid(),name,phone,age:($('#nAge')&&$('#nAge').value)||'',sex:'',clinicId:cid(),file:String(1045+DB.patients.filter(inCl).length),visits:[],labs:[]};
     DB.patients.push(p);
   }
   const rx=[...document.querySelectorAll('.rxName')].map((n,i)=>{const d=document.querySelectorAll('.rxDose')[i];const v=n.value.trim();return v?(v+(d&&d.value.trim()?' – '+d.value.trim():'')):'';}).filter(Boolean);
@@ -978,7 +980,7 @@ function saveVisit(id){
   p.visits.push(visit);
   let newOrder=null;
   if(vf.tests.length){p.labs.push({date:todayISO(),tests:vf.tests.slice(),status:'مطلوب'});
-    newOrder={id:uid(),patientName:p.name,phone:p.phone,tests:vf.tests.slice(),date:todayISO(),status:'new'};
+    newOrder={id:uid(),clinicId:p.clinicId||cid(),patientName:p.name,phone:p.phone,tests:vf.tests.slice(),date:todayISO(),status:'new'};
     DB.orders.push(newOrder);}
   vf={tests:[],rx:1};save();
   push({action:'patient',patient:p});if(newOrder)push({action:'order',order:newOrder});
@@ -988,7 +990,7 @@ function saveVisit(id){
 function viewLabs(){
   if(!isDoc())return viewDocLogin();
   const c=DB.clinic;
-  const orders=DB.orders.slice().reverse();
+  const orders=DB.orders.filter(inCl).reverse();
   return `${topbar('doc')}
   <main>
     <div class="note info">الطلبات بتتبعت على واتساب ${esc(c.labName)} — <b dir="ltr">${esc(c.labPhone)}</b>. بتتغير من الإعدادات.</div>
@@ -1043,7 +1045,7 @@ function sendVisit(){
   if(name.length<3)return toast('اكتب اسمك');
   if(!/^01[0-9]{9}$/.test(ph))return toast('رقم الموبايل مش صح');
   if(addr.length<5)return toast('اكتب العنوان بالتفصيل');
-  const v={id:uid(),doc:activeDoc(),name:name,phone:ph,address:addr,date:vreq.date,time:time,note:note,status:'new',created:Date.now()};
+  const v={id:uid(),doc:activeDoc(),clinicId:(typeof booking!=='undefined'&&booking&&booking.clinicId)?String(booking.clinicId):'',name:name,phone:ph,address:addr,date:vreq.date,time:time,note:note,status:'new',created:Date.now()};
   DB.visits.push(v);save();
   push({action:'visit',visit:v});
   try{localStorage.setItem('eyadatik_phone',ph);}catch(e){}
