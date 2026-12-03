@@ -824,8 +824,46 @@ async function checkReg(){
     else toast('لسه مستني موافقة صاحب العيادة');
   }catch(e){ toast('حاول تاني'); }
 }
+function viewUpcoming(){
+  if(!isDoc())return viewDocLogin();
+  const t=todayISO();
+  const dcl=docClinics(),sel=docClinicSel();
+  const switcher=dcl.length?`
+    <div class="sec" style="display:flex;gap:8px;overflow:auto;padding-bottom:6px">
+      ${dcl.map(c=>`<button class="btn sm ${sel&&String(c.clinicId)===String(sel.clinicId)?'primary':''}" style="flex:0 0 auto" onclick="setDocClinic('${esc(c.clinicId)}')">${esc(c.clinic||'عيادة')}</button>`).join('')}
+    </div>`:'';
+  const list=DB.appointments.filter(a=>a.date>=t&&a.status!=='cancel'&&(!sel||!a.clinicId||String(a.clinicId)===String(sel.clinicId)))
+    .sort((a,b)=>((a.date||'')+' '+(a.time||'')).localeCompare((b.date||'')+' '+(b.time||'')));
+  const days=[];
+  list.forEach(a=>{let g=days.find(x=>x.date===a.date);if(!g){g={date:a.date,items:[]};days.push(g);}g.items.push(a);});
+  days.sort((a,b)=>a.date.localeCompare(b.date));
+  const multi=dcl.length>1;
+  const cName=a=>{const c=(DB.clinics||[]).find(x=>String(x.clinicId)===String(a.clinicId));return (c&&c.clinic)||'';};
+  const badge=a=>a.status==='wait'?'<span class="badge wait">منتظر</span>':a.status==='in'?'<span class="badge in">داخل دلوقتي</span>':'<span class="badge done">تم</span>';
+  const waTxt=a=>'أهلاً، بنأكد حجزك يوم '+dayName(a.date)+' '+fmtDate(a.date)+' الساعة '+(a.time||'');
+  return `${topbar('doc')}
+  <main>
+    ${switcher}
+    <div class="stats">
+      <div class="stat"><b>${list.length}</b><span>حجز قادم</span></div>
+      <div class="stat"><b>${list.filter(a=>a.date===t).length}</b><span>النهارده</span></div>
+      <div class="stat"><b>${days.filter(g=>g.date>t).length}</b><span>يوم جاي</span></div>
+    </div>
+    ${days.length?days.map(g=>`<div class="sec"><h2>${g.date===t?'النهارده · ':''}${dayName(g.date)} ${fmtDate(g.date)} <span style="color:var(--muted);font-weight:700">· ${g.items.length}</span></h2>
+      ${g.items.map(a=>`<div class="item"><div class="time">${esc(a.time||'')}</div>
+        <div class="grow" onclick="${a.patientId?`go('doc/patient/${a.patientId}')`:`toast('مريض جديد — اعمل له زيارة')`}">
+          <div class="t">${esc(a.name||'')}</div>
+          <div class="s">كود ${esc(a.code||'')} · ${esc(a.phone||'')}</div>${multi&&cName(a)?`<div class="s" style="opacity:.75">${esc(cName(a))}</div>`:''}
+        </div>${badge(a)}
+        <a class="btn sm" href="${wa(a.phone||'',waTxt(a))}" target="_blank" rel="noopener" aria-label="واتساب">${ic('chat')}</a>
+      </div>`).join('')}
+    </div>`).join(''):`<div class="card empty"><b>${ic('cal',30)}</b>مفيش مواعيد قادمة</div>`}
+    <button class="btn primary" onclick="go('doc/visit/new')">${ic('plus')} زيارة / مريض جديد</button>
+    ${docTabs('doc/upcoming')}
+  </main>`;
+}
 function docTabs(active){
-  const items=[['doc','اليوم','cal'],['doc/patients','المرضى','users'],['doc/labs','التحاليل','flask'],['doc/settings','الإعدادات','gear']];
+  const items=[['doc','اليوم','cal'],['doc/upcoming','القادم','clock'],['doc/patients','المرضى','users'],['doc/labs','التحاليل','flask'],['doc/settings','الإعدادات','gear']];
   return `<div class="tabbar">${items.map(([p,l,i])=>`<a class="${active===p?'on':''}" href="#/${p}"><b>${ic(i,21)}</b>${l}</a>`).join('')}</div>`;
 }
 function docClinics(){return (DB.clinics||[]).filter(c=>!c.doc||String(c.doc)===String(localStorage.getItem('eyadatik_doc_phone')||c.doc));}
@@ -844,6 +882,7 @@ function viewDoc(){
     </div>`:'';
   const list=DB.appointments.filter(a=>a.date===t&&a.status!=='cancel'&&(!sel||!a.clinicId||String(a.clinicId)===String(sel.clinicId))).sort((a,b)=>a.time.localeCompare(b.time));
   const st={wait:list.filter(a=>a.status==='wait').length,in:list.filter(a=>a.status==='in').length,done:list.filter(a=>a.status==='done').length};
+  const upc=DB.appointments.filter(a=>a.date>=t&&a.status!=='cancel'&&(!sel||!a.clinicId||String(a.clinicId)===String(sel.clinicId))).length;
   return `${topbar('doc')}
   <main>
     ${switcher}
@@ -853,6 +892,7 @@ function viewDoc(){
       <div class="stat"><b>${st.wait}</b><span>منتظر</span></div>
       <div class="stat"><b>${st.done}</b><span>خلص</span></div>
     </div>
+    <button class="btn" style="width:100%;margin:0 0 14px" onclick="go('doc/upcoming')">${ic('clock')} المواعيد القادمة${upc?' · '+upc+' حجز':''}</button>
     <div class="sec"><h2>${dayName(t)} ${fmtDate(t)}</h2>
       ${list.length?list.map(a=>{
         const b=a.status==='wait'?'<span class="badge wait">منتظر</span>':a.status==='in'?'<span class="badge in">داخل دلوقتي</span>':'<span class="badge done">تم</span>';
@@ -1223,6 +1263,7 @@ function renderView(){
     else if(b==='patients')html=viewPatients();
     else if(b==='patient')html=viewPatient(c);
     else if(b==='visit')html=viewVisit(c);
+    else if(b==='upcoming')html=viewUpcoming();
     else if(b==='labs')html=viewLabs();
     else if(b==='settings')html=viewSettings();
     else if(b==='newclinic')html=viewNewClinic();
@@ -1299,6 +1340,7 @@ function syncChip(txt,bad){
     c.style.cssText='position:fixed;inset-inline-start:10px;bottom:10px;z-index:99;font:600 11px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px;background:#2a2109;color:#ffd77a;border:1px solid rgba(240,193,75,.5);pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.4)';
     document.body.appendChild(c);}
   c.textContent=txt;c.style.background=bad?'#2a0d0d':'#2a2109';
+  c.style.bottom=document.querySelector('.tabbar')?'64px':'10px';
   clearTimeout(c._h);c.style.opacity='.95';
   c._h=setTimeout(()=>{c.style.opacity='.35';},4000);
 }
