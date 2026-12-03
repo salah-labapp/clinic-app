@@ -716,7 +716,8 @@ lock:'<rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V
 check:'<circle cx="12" cy="12" r="8.7"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
 down:'<path d="M12 4v11M7.5 10.8L12 15.3l4.5-4.5M4.5 19.5h15"/>',
 plus:'<path d="M12 5v14M5 12h14"/>',
-user:'<circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.5a7.2 7.2 0 0 1 14.4 0"/>'
+user:'<circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.5a7.2 7.2 0 0 1 14.4 0"/>',
+trash:'<path d="M4 7h16M9.5 7V5.4A1.4 1.4 0 0 1 10.9 4h2.2a1.4 1.4 0 0 1 1.4 1.4V7"/><path d="M6.6 7l.7 12.1A1.9 1.9 0 0 0 9.2 21h5.6a1.9 1.9 0 0 0 1.9-1.9L17.4 7"/><path d="M10.2 11v6M13.8 11v6"/>'
 };
 function ic(n,sz){sz=sz||20;return '<svg width="'+sz+'" height="'+sz+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;vertical-align:-4px">'+IC[n]+'</svg>';}
 
@@ -824,6 +825,21 @@ async function checkReg(){
     else toast('لسه مستني موافقة صاحب العيادة');
   }catch(e){ toast('حاول تاني'); }
 }
+/* حذف حجز: بيتمسح من الجهاز فورًا، وبيتبعت للسيرفر اللي بيسجّل رقم الحجز
+   في قائمة المحذوفات، فمستحيل يرجع تاني من كاش جهاز قديم. */
+function delStore(){try{return JSON.parse(localStorage.getItem('eyadatik_del')||'[]').map(String);}catch(e){return [];}}
+function delSave(ids){try{localStorage.setItem('eyadatik_del',JSON.stringify([...new Set(ids.map(String))].slice(-800)));}catch(e){}}
+function delAppt(id){
+  const a=DB.appointments.find(x=>String(x.id)===String(id));
+  if(!a)return;
+  if(!confirm('تحذف حجز '+a.name+' — '+dayName(a.date)+' '+fmtDate(a.date)+' الساعة '+a.time+'؟'))return;
+  delSave(delStore().concat([String(id)]));
+  DB.appointments=DB.appointments.filter(x=>String(x.id)!==String(id));
+  save();
+  push({action:'delappt',id:String(id),clinicId:String(a.clinicId||'')});
+  toast('اتحذف الحجز');
+  render();
+}
 function viewUpcoming(){
   if(!isDoc())return viewDocLogin();
   const t=todayISO();
@@ -856,6 +872,7 @@ function viewUpcoming(){
           <div class="s">كود ${esc(a.code||'')} · ${esc(a.phone||'')}</div>${multi&&cName(a)?`<div class="s" style="opacity:.75">${esc(cName(a))}</div>`:''}
         </div>${badge(a)}
         <a class="btn sm" href="${wa(a.phone||'',waTxt(a))}" target="_blank" rel="noopener" aria-label="واتساب">${ic('chat')}</a>
+        <button class="btn sm" onclick="delAppt('${a.id}')" aria-label="حذف الحجز">${ic('trash')}</button>
       </div>`).join('')}
     </div>`).join(''):`<div class="card empty"><b>${ic('cal',30)}</b>مفيش مواعيد قادمة</div>`}
     <button class="btn primary" onclick="go('doc/visit/new')">${ic('plus')} زيارة / مريض جديد</button>
@@ -901,6 +918,7 @@ function viewDoc(){
             <div class="t">${esc(a.name)}</div><div class="s">كود ${esc(a.code)} · ${esc(a.phone)}</div>
           </div>${b}
           <button class="btn sm ${a.status==='done'?'':'primary'}" onclick="setStatus('${a.id}','${a.status==='done'?'wait':'done'}')">${a.status==='done'?'↩':'✓'}</button>
+          <button class="btn sm" onclick="delAppt('${a.id}')" aria-label="حذف الحجز">${ic('trash')}</button>
         </div>`;}).join(''):`<div class="card empty"><b>${ic("cal",30)}</b>مفيش مواعيد النهارده</div>`}
     </div>
     <button class="btn primary" onclick="go('doc/visit/new')">${ic('plus')} زيارة / مريض جديد</button>
@@ -1421,6 +1439,15 @@ async function pull(){
           push({action:'seed',data:{appointments:DB.appointments,patients:DB.patients,orders:DB.orders}});
         } else { syncSeeded=true; changed=mergeRemote(d); }
       } else if(r.mine){ try{localStorage.setItem('eyadatik_mine',JSON.stringify(r.mine));}catch(e){} changed=true; }
+      const rDel=Array.isArray(r.deleted)?r.deleted.map(String):[];
+      const allDel=[...new Set(delStore().concat(rDel))].slice(-800);
+      if(rDel.length)delSave(allDel);
+      if(allDel.length){
+        const gone=new Set(allDel);
+        const n0=DB.appointments.length;
+        DB.appointments=DB.appointments.filter(a3=>!gone.has(String(a3.id)));
+        if(DB.appointments.length!==n0)changed=true;
+      }
       const focus=(document.activeElement&&document.activeElement.tagName)||'';
       if(changed){save();if(!/^(INPUT|TEXTAREA|SELECT)$/.test(focus))render();}
       syncChip('✓ متزامن',false);
