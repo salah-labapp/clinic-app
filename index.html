@@ -832,7 +832,7 @@ function docClinics(){return (DB.clinics||[]).filter(c=>!c.doc||String(c.doc)===
 function docClinicSel(){const l=docClinics();const s=sessionStorage.getItem('docClinic')||'';return l.find(c=>String(c.clinicId)===String(s))||l[0]||null;}
 function cid(){const c=docClinicSel();return c?String(c.clinicId):'';}
 function inCl(x){const c=docClinicSel();return !c||!x.clinicId||String(x.clinicId)===String(c.clinicId);}
-function setDocClinic(id){sessionStorage.setItem('docClinic',String(id));render();}
+function setDocClinic(id){sessionStorage.setItem('docClinic',String(id));const sel=docClinicSel();if(sel)applyClinic(sel);render();}
 function viewDoc(){
   if(!isDoc())return viewDocLogin();
   const t=todayISO();
@@ -1114,8 +1114,10 @@ async function changePass(){
 function viewSettings(){
   if(!isDoc())return viewDocLogin();
   const c=DB.clinic;
+  const selS=docClinicSel();
   return `${topbar('doc')}
   <main>
+    ${docClinics().length>1?`<div class="sec" style="display:flex;gap:8px;overflow:auto;padding-bottom:6px">${docClinics().map(cl=>`<button class="btn sm ${selS&&String(cl.clinicId)===String(selS.clinicId)?'primary':''}" style="flex:0 0 auto" onclick="setDocClinic('${esc(String(cl.clinicId))}')">${esc(cl.clinic||cl.name||'عيادة')}</button>`).join('')}</div>`:''}
     <div class="sec"><h2>بيانات العيادة</h2><div class="card">
       <div class="field"><label>اسم العيادة</label><input id="cName" value="${esc(c.name)}"></div>
       <div class="field"><label>اسم الدكتور</label><input id="cDoc" value="${esc(c.doctor)}"></div>
@@ -1139,8 +1141,8 @@ function viewSettings(){
     </div></div>
 
     <div class="sec"><h2>لينك العيادة للمرضى</h2><div class="card">
-      <div style="font-size:12.5px;color:var(--muted);word-break:break-all;direction:ltr;text-align:left;background:#f6f8f9;border-radius:10px;padding:10px">${location.origin+location.pathname}</div>
-      <button class="btn sm" style="margin-top:10px;width:100%" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.origin+location.pathname).then(()=>toast('اتنسخ'))">انسخ اللينك</button>
+      <div style="font-size:12.5px;color:var(--muted);word-break:break-all;direction:ltr;text-align:left;background:#f6f8f9;border-radius:10px;padding:10px">${location.origin+location.pathname+'?for=patient'}</div>
+      <button class="btn sm" style="margin-top:10px;width:100%" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.origin+location.pathname+'?for=patient').then(()=>toast('اتنسخ'))">انسخ اللينك</button>
       <div style="font-size:12px;color:var(--muted);margin-top:8px">ده اللينك اللي تحطه في البوست أو على الاستيكر أو تبعته للمرضى.</div>
     </div></div>
 
@@ -1152,7 +1154,7 @@ function viewSettings(){
       <button class="btn" onclick="changePass()">تغيير كلمة السر</button>
     </div></div>
 
-    <button class="btn primary" onclick="saveSettings()">حفظ الإعدادات</button>
+    <button class="btn primary" id="saveSet" onclick="saveSettings()">حفظ الإعدادات</button>
     <div class="row2" style="margin-top:10px">
       <button class="btn" onclick="exportData()">${ic('down')} نسخة احتياطية</button>
       <button class="btn red" onclick="resetDemo()">إرجاع البيانات التجريبية</button>
@@ -1161,16 +1163,34 @@ function viewSettings(){
     ${docTabs('doc/settings')}
   </main>`;
 }
-function saveSettings(){
+async function saveSettings(){
   const g=id=>{const e=$('#'+id);return e?e.value.trim():'';};
   const c=DB.clinic;
-  c.name=g('cName')||c.name;c.doctor=g('cDoc')||c.doctor;c.spec=g('cSpec');c.address=g('cAddr');
-  c.phone=g('cPhone');c.hours=g('cHours');c.open=g('cOpen')||c.open;c.close=g('cClose')||c.close;
-  c.slotMin=Number(g('cSlot'))||c.slotMin;c.pin=g('cPin')||c.pin;c.labName=g('lName');c.labPhone=g('lPhone');
-  save();toast('تم الحفظ');
-  push({action:'profile',profile:{name:c.doctor,clinic:c.name,spec:c.spec,address:c.address,hours:c.hours,
-    open:c.open,close:c.close,slotMin:c.slotMin,days:c.days}});
-  render();
+  const selS=docClinicSel();const cid=selS?String(selS.clinicId):'c1';
+  const pf={name:g('cDoc')||c.doctor,clinic:g('cName')||c.name,spec:g('cSpec'),address:g('cAddr'),
+    hours:g('cHours'),open:g('cOpen')||c.open,close:g('cClose')||c.close,
+    slotMin:Number(g('cSlot'))||c.slotMin,days:c.days};
+  c.name=pf.clinic;c.doctor=pf.name;c.spec=pf.spec;c.address=pf.address;c.hours=pf.hours;
+  c.open=pf.open;c.close=pf.close;c.slotMin=pf.slotMin;
+  c.phone=g('cPhone');c.pin=g('cPin')||c.pin;c.labName=g('lName');c.labPhone=g('lPhone');
+  save();
+  try{const row=(DB.clinics||[]).find(x=>String(x.clinicId)===cid);
+    if(row){row.clinic=c.name;row.doctor=c.doctor;row.name=c.doctor;row.spec=c.spec;row.address=c.address;
+      row.hours=c.hours;row.open=c.open;row.close=c.close;row.slotMin=c.slotMin;}}catch(e){}
+  if(!SYNC_ON){toast('تم الحفظ');render();return;}
+  const b=$('#saveSet');if(b){b.disabled=true;b.textContent='بيحفظ...';}
+  try{
+    const r=await api({action:'profile',token:tok(),clinicId:cid,profile:pf});
+    if(r&&r.ok){
+      if(r.profile)applyClinic(r.profile);
+      if(r.clinic)applyClinic(r.clinic);
+      save();syncChip('✓ اتحفظ على السيرفر',false);toast('اتحفظ');
+      if(b){b.disabled=false;b.textContent='حفظ الإعدادات';}
+      await pull();render();return;
+    }
+    toast(r&&r.error==='noclinc'?'العيادة مش موجودة على السيرفر':'مش اتحفظ — حاول تاني');
+  }catch(e){ toast('مش اتحفظ — الشبكة'); }
+  if(b){b.disabled=false;b.textContent='حفظ الإعدادات';}
 }
 function exportData(){
   const blob=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});
@@ -1349,7 +1369,8 @@ async function pull(){
     if(r&&r.ok){
       let changed=false;
       if(r.profile)applyClinic(r.profile);
-      if(r.clinics&&r.clinics.length)DB.clinics=r.clinics;
+      if(r.clinics&&r.clinics.length){DB.clinics=r.clinics;
+        const selP=docClinicSel();if(selP)applyClinic(selP);}
       if(r.data){
         const d=r.data;
         const empty=!(d.appointments&&d.appointments.length)&&!(d.patients&&d.patients.length)&&!(d.orders&&d.orders.length);
