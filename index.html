@@ -290,6 +290,11 @@ const seed=()=>({
   seq:18
 });
 
+const MODE=(function(){try{
+  const q=new URLSearchParams(location.search),f=(q.get('for')||'').toLowerCase();
+  if(f==='doctor'||f==='patient'){localStorage.setItem('eyadatik_mode',f);return f;}
+  if(q.get('src')==='pwa'){const m=localStorage.getItem('eyadatik_mode');if(m==='doctor'||m==='patient')return m;}
+}catch(e){}return '';})();
 let DB=null;
 function load(){
   let ok=false;
@@ -347,6 +352,8 @@ function backTarget(){
   const h=(location.hash||'#/').replace(/^#\/?/,'');
   const p=h.split('/').filter(Boolean);
   if(!p[0])return null;
+  if(MODE==='patient'&&p[0]==='docs')return null;
+  if(MODE==='doctor'){if(p[0]==='doc'&&!p[1])return null;if(p[0]==='register')return 'doc';}
   if(p[0]==='docs')return '';
   if(p[0]==='c')return 'docs';
   if(p[0]==='doc')return p[1]?'doc':'';
@@ -372,8 +379,8 @@ function docEntry(){
   return `<div class="sec" style="margin-top:18px">
     <div class="card" style="text-align:center;padding:14px">
       <div style="color:var(--muted);font-size:13px;margin-bottom:8px">حساب الدكاترة والعيادات</div>
-      <button class="btn" style="width:100%" onclick="go('doc')">${ic('lock')} أنا دكتور — دخول لوحة العيادة</button>
-      <a class="btn" style="width:100%;margin-top:8px" href="#/register">${ic('plus')} تسجيل دكتور جديد</a>
+      ${MODE==='patient'?`<div style="color:var(--muted);font-size:13px">الحجز للمرضى من غير حساب</div>`:`<button class="btn" style="width:100%" onclick="go('doc')">${ic('lock')} أنا دكتور — دخول لوحة العيادة</button>
+      <a class="btn" style="width:100%;margin-top:8px" href="#/register">${ic('plus')} تسجيل دكتور جديد</a>`}
     </div>
   </div>`;
 }
@@ -391,8 +398,8 @@ function viewSplash(){
     <div class="card" style="margin-top:6px">
       <button class="btn primary" style="width:100%;padding:18px;font-size:18px" onclick="go('docs')">${ic('cal')} أنا مريض — عايز أحجز</button>
       <div style="color:var(--muted);font-size:13px;text-align:center;margin:8px 0 14px">شوف الدكاترة واحجز معاد أو زيارة منزلية</div>
-      <button class="btn" style="width:100%;padding:18px;font-size:18px" onclick="go('doc')">${ic('lock')} أنا دكتور — لوحة عيادتي</button>
-      <div style="color:var(--muted);font-size:13px;text-align:center;margin-top:8px">دخول برقم الموبايل وكلمة السر</div>
+      ${MODE==='patient'?'':`<button class="btn" style="width:100%;padding:18px;font-size:18px" onclick="go('doc')">${ic('lock')} أنا دكتور — لوحة عيادتي</button>
+      <div style="color:var(--muted);font-size:13px;text-align:center;margin-top:8px">دخول برقم الموبايل وكلمة السر</div>`}
     </div>
     <div class="card" style="margin-top:12px;padding:14px">
       <button class="btn" style="width:100%" onclick="installApp()">${ic('dl')} ثبّت التطبيق على موبايلك</button>
@@ -1178,6 +1185,9 @@ function renderView(){
   const parts=h.split('/').filter(Boolean);
   const a=parts[0]||'',b=parts[1]||'',c=parts[2]||'';
   let html='';
+  if(MODE==='patient'&&(a==='doc'||a==='register')){go('docs');return;}
+  if(MODE==='patient'&&!a){go('docs');return;}
+  if(MODE==='doctor'&&(a===''||a==='docs'||a==='c'||a==='book'||a==='confirm'||a==='pending'||a==='update'||a==='mine'||a==='visit')){go('doc');return;}
   if(!a)html=viewSplash();
   else if(a==='docs'){try{loadClinics();}catch(e){}html=viewDocs();}
   else if(a==='book')html=viewBook();
@@ -1197,7 +1207,7 @@ function renderView(){
     else if(b==='settings')html=viewSettings();
     else if(b==='newclinic')html=viewNewClinic();
     else html=viewDoc();
-  } else html=viewHome();
+  } else {if(MODE==='doctor'){go('doc');return;}html=viewHome();}
   $('#top').innerHTML='';
   $('#view').innerHTML=html;
   document.title=((DB.clinic&&DB.clinic.name)||'عيادتك')+' · عيادتك';
