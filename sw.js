@@ -1,7 +1,7 @@
 /* عيادتك - service worker
    Lets the app open from the home screen without the browser bar and open
    offline with the last known shell. API calls are never cached. */
-var CACHE = 'eyadatik-shell-v1';
+var CACHE = 'eyadatik-shell-v2';
 var SHELL = ['./', './index.html', './manifest.webmanifest',
              './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
