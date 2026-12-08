@@ -2121,8 +2121,13 @@ function docLogout() {
   try {
     localStorage.removeItem('eyadatik_token');
     localStorage.removeItem('eyadatik_doc_phone');
+    localStorage.removeItem('eyadatik_mine');
   } catch (e) {}
-  go('doc');
+  if (location.hash === '#/doc') {
+    render();
+  } else {
+    go('doc');
+  }
 }
 function viewDocLogin() {
   var bt = backTarget();
