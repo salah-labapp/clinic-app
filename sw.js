@@ -1,36 +1,55 @@
-// خدمة العمل دون اتصال - عيادتك
-const V = 'eyadatik-v6';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest'];
+/* عيادتك - service worker
+   Lets the app open from the home screen without the browser bar and open
+   offline with the last known shell. API calls are never cached. */
+var CACHE = 'eyadatik-shell-v1';
+var SHELL = ['./', './index.html', './manifest.webmanifest',
+             './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+self.addEventListener('install', function (e) {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    return c.addAll(SHELL).catch(function () {});
+  }));
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (ks) {
+    return Promise.all(ks.map(function (k) {
+      if (k !== CACHE) return caches.delete(k);
+    }));
+  }).then(function () { return self.clients.claim(); }));
 });
 
-self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  const url = new URL(e.request.url);
-  if (url.origin !== location.origin) return; // المزامنة مع جوجل تفضل على الشبكة
-  if (e.request.mode === 'navigate') {
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET') return;
+  var url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(e.request)
-        .then(r => { const cp = r.clone(); caches.open(V).then(c => c.put('index.html', cp)); return r; })
-        .catch(() => caches.match('index.html'))
+      fetch(req).then(function (res) {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put('./index.html', copy); });
+        return res;
+      }).catch(function () {
+        return caches.match('./index.html').then(function (r) {
+          return r || caches.match('./');
+        });
+      })
     );
     return;
   }
+
   e.respondWith(
-    caches.match(e.request).then(hit => {
-      const net = fetch(e.request)
-        .then(r => { if (r && r.status === 200) { const cp = r.clone(); caches.open(V).then(c => c.put(e.request, cp)); } return r; })
-        .catch(() => hit);
+    caches.match(req).then(function (hit) {
+      var net = fetch(req).then(function (res) {
+        if (res && res.status === 200) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        }
+        return res;
+      }).catch(function () { return hit; });
       return hit || net;
     })
   );
