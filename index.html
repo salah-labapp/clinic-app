@@ -1436,6 +1436,31 @@ function slotsFor(date) {
   }
   return out;
 }
+/* ===== منع المواعيد اللي فاتت + أول يوم متاح ===== */
+function nowMins() {
+  var d = new Date();
+  return d.getHours() * 60 + d.getMinutes();
+}
+function slotPassed(date, t) {
+  var m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+  if (!m) return false;
+  var start = Number(m[1]) * 60 + Number(m[2]);
+  var today = todayISO();
+  if (date < today) return true;
+  if (date > today) return false;
+  return start <= nowMins();
+}
+function freeSlotsFor(date) {
+  var taken = takenMap(date);
+  return slotsFor(date).filter(function (t) {
+    return !taken[t] && !slotPassed(date, t);
+  });
+}
+function bookingDays(n) {
+  var dl = dayList(n);
+  if (dl.length && dl[0] === todayISO() && freeSlotsFor(dl[0]).length === 0) dl.shift();
+  return dl;
+}
 function takenMap(date) {
   var map = {};
   DB.appointments.filter(function (a) {
@@ -1586,7 +1611,7 @@ function topbar(kind, cl) {
     return "<div class=\"top\"><div class=\"row\">\n      ".concat(_bt !== null ? "<button class=\"iconbtn\" onclick=\"go('".concat(_bt, "')\" aria-label=\"\u0631\u062C\u0648\u0639\">").concat(ic('arrR'), "</button>") : '', "\n      <button class=\"iconbtn\" onclick=\"go('doc')\">\u2630</button>\n      <div class=\"brand\">\u0639\u064A\u0627\u062F\u062A\u0643 <small>\u0644\u0648\u062D\u0629 \u0627\u0644\u062F\u0643\u062A\u0648\u0631</small></div>\n      <div class=\"spacer\"></div>\n      <button class=\"iconbtn\" onclick=\"docLogout()\">\u062E\u0631\u0648\u062C</button>\n    </div></div>");
   }
   var bt = backTarget();
-  return "<div class=\"top\">\n    <div class=\"row\">\n      ".concat(bt !== null ? "<button class=\"iconbtn\" onclick=\"go('".concat(bt, "')\" aria-label=\"\u0631\u062C\u0648\u0639\">").concat(ic('arrR'), "</button>") : '', "\n      <div class=\"logo\">").concat(ic('pulse', 22), "</div>\n      <div class=\"brand\">\u0639\u064A\u0627\u062F\u062A\u0643 <small>\u0627\u062D\u062C\u0632 \u0645\u0639\u0627\u062F\u0643 \u0641\u064A \u062F\u0642\u064A\u0642\u0629</small></div>\n      <div class=\"spacer\"></div>\n      <button class=\"iconbtn\" onclick=\"go('mine')\">\u0645\u0648\u0627\u0639\u064A\u062F\u064A</button>\n    </div>\n    <h1>").concat(esc(c.name), "</h1>\n    <p>").concat(esc(c.spec), " \xB7 ").concat(esc(c.address), "</p>\n  </div>");
+  return "<div class=\"top\">\n    <div class=\"row\">\n      ".concat(bt !== null ? "<button class=\"iconbtn\" onclick=\"go('".concat(bt, "')\" aria-label=\"\u0631\u062C\u0648\u0639\">").concat(ic('arrR'), "</button>") : '', "\n      <div class=\"logo\">").concat(ic('pulse', 22), "</div>\n      <div class=\"brand\">\u0639\u064A\u0627\u062F\u062A\u0643 <small>\u0627\u062D\u062C\u0632 \u0645\u0639\u0627\u062F\u0643 \u0641\u064A \u062F\u0642\u064A\u0642\u0629</small></div>\n      <div class=\"spacer\"></div>\n      <button class=\"iconbtn\" onclick=\"go('mine')\">\u0645\u0648\u0627\u0639\u064A\u062F\u064A</button>\n    </div>\n    <h1>").concat(esc(c.name), "</h1>\n    <p>").concat(esc(c.spec), c.address ? " \xB7 " + esc(c.address) : '', "</p>\n  </div>");
 }
 function backTarget() {
   var h = (location.hash || '#/').replace(/^#\/?/, '');
@@ -1680,7 +1705,7 @@ function viewDocs() {
 }
 function viewHome() {
   var c = DB.clinic;
-  return "".concat(topbar(), "\n  <main>\n    <div class=\"card\">\n      <div class=\"doc\">\n        ").concat(c.photo ? "<div class=\"avatar\" style=\"padding:0;overflow:hidden;background:none\"><img src=\"".concat(esc(c.photo), "\" alt=\"\" style=\"width:100%;height:100%;object-fit:cover;display:block\"></div>") : "<div class=\"avatar\">".concat(esc(c.doctor.replace('د. ', '').trim().split(' ')[0]), "</div>"), "\n        <div class=\"grow\">\n          <div class=\"name\">").concat(esc(c.doctor), "</div>\n          <div class=\"spec\">").concat(esc(c.spec), "</div>\n        </div>\n      </div>\n      <div class=\"meta\" style=\"display:flex;flex-wrap:wrap;gap:6px;margin-top:12px\">\n        <span class=\"pill\">").concat(ic('clock', 15), " ").concat(esc(c.hours), "</span>\n        <span class=\"pill gray\">").concat(ic('pin', 15), " ").concat(esc(c.address), "</span>\n      </div>\n      <div id=\"qBox\" class=\"qbox\" style=\"margin-top:12px\">\u0628\u0646\u062C\u064A\u0628 \u062D\u0627\u0644\u0629 \u0627\u0644\u062F\u0648\u0631\u2026</div>\n      <div class=\"hr\"></div>\n      <button class=\"btn primary\" onclick=\"go('book')\">").concat(ic('cal'), " \u0627\u062D\u062C\u0632 \u0645\u0639\u0627\u062F\u0643 \u062F\u0644\u0648\u0642\u062A\u064A</button>\n      <div class=\"row2\" style=\"margin-top:10px\">\n        <button class=\"btn\" onclick=\"go('mine')\">").concat(ic('ticket'), " \u0645\u0648\u0627\u0639\u064A\u062F\u064A</button>\n        <a class=\"btn wa\" href=\"").concat(wa(c.phone, 'السلام عليكم، عايز أحجز معاد في العيادة'), "\" target=\"_blank\">").concat(ic('chat'), " \u0648\u0627\u062A\u0633\u0627\u0628</a>\n      </div>\n      <button class=\"btn\" style=\"margin-top:10px\" onclick=\"go('visit')\">").concat(ic('pin'), " \u0637\u0644\u0628 \u0632\u064A\u0627\u0631\u0629 \u0645\u0646\u0632\u0644\u064A\u0629</button>\n      <button class=\"btn\" style=\"margin-top:10px\" onclick=\"installApp()\">").concat(ic('dl'), " \u062B\u0628\u0651\u062A \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0645\u0648\u0628\u0627\u064A\u0644\u0643</button>\n    </div>\n\n    <div class=\"sec\" style=\"margin-top:14px\">\n      <h2>\u0625\u0632\u0627\u064A \u062A\u062D\u062C\u0632\u061F</h2>\n      <div class=\"card\">\n        <div class=\"kv\"><span>\u0661</span><b>\u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u064A\u0648\u0645 \u0648\u0627\u0644\u0633\u0627\u0639\u0629 \u0627\u0644\u0644\u064A \u062A\u0646\u0627\u0633\u0628\u0643</b></div>\n        <div class=\"kv\"><span>\u0662</span><b>\u0627\u0643\u062A\u0628 \u0627\u0633\u0645\u0643 \u0648\u0631\u0642\u0645 \u062A\u0644\u064A\u0641\u0648\u0646\u0643</b></div>\n        <div class=\"kv\"><span>\u0663</span><b>\u062E\u062F \u0643\u0648\u062F \u0627\u0644\u062D\u062C\u0632 \u0648\u0627\u0628\u0639\u062A\u0647 \u0639\u0644\u0649 \u0648\u0627\u062A\u0633\u0627\u0628 \u0627\u0644\u0639\u064A\u0627\u062F\u0629</b></div>\n      </div>\n    </div>\n\n    <div class=\"sec\">\n      <h2>\u0627\u0644\u0639\u064A\u0627\u062F\u0629</h2>\n      <div class=\"card\">\n        <div class=\"kv\"><span>\u0627\u0644\u0645\u0648\u0627\u0639\u064A\u062F</span><b>").concat(esc(c.hours), "</b></div>\n        <div class=\"kv\"><span>\u0627\u0644\u0639\u0646\u0648\u0627\u0646</span><b>").concat(esc(c.address), "</b></div>\n        <div class=\"kv\"><span>\u062A\u0644\u064A\u0641\u0648\u0646</span><b dir=\"ltr\">").concat(esc(c.phone), "</b></div>\n        <div class=\"hr\"></div>\n        <a class=\"btn\" href=\"tel:").concat(esc(c.phone), "\">").concat(ic('phone'), " \u0627\u062A\u0635\u0644 \u0628\u0627\u0644\u0639\u064A\u0627\u062F\u0629</a>\n      </div>\n    </div>\n    <div class=\"footer\">\u0639\u064A\u0627\u062F\u062A\u0643 \xB7 \u062A\u0637\u0628\u064A\u0642 \u062D\u062C\u0632 \u0648\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0639\u064A\u0627\u062F\u0629 \xB7 \u0646\u0633\u062E\u0629 \u062A\u062C\u0631\u064A\u0628\u064A\u0629</div>\n  </main>");
+  return "".concat(topbar(), "\n  <main>\n    <div class=\"card\">\n      <div class=\"doc\">\n        ").concat(c.photo ? "<div class=\"avatar\" style=\"padding:0;overflow:hidden;background:none\"><img src=\"".concat(esc(c.photo), "\" alt=\"\" style=\"width:100%;height:100%;object-fit:cover;display:block\"></div>") : "<div class=\"avatar\">".concat(esc(c.doctor.replace('د. ', '').trim().split(' ')[0]), "</div>"), "\n        <div class=\"grow\">\n          <div class=\"name\">").concat(esc(c.doctor), "</div>\n          <div class=\"spec\">").concat(esc(c.spec), "</div>\n        </div>\n      </div>\n      <div class=\"meta\" style=\"display:flex;flex-wrap:wrap;gap:6px;margin-top:12px\">\n        <span class=\"pill\">").concat(ic('clock', 15), " ").concat(esc(c.hours), "</span>\n        <span class=\"pill gray\">").concat(ic('pin', 15), " ").concat(esc(c.address || 'العنوان مش متسجل'), "</span>\n      </div>\n      <div id=\"qBox\" class=\"qbox\" style=\"margin-top:12px\">\u0628\u0646\u062C\u064A\u0628 \u062D\u0627\u0644\u0629 \u0627\u0644\u062F\u0648\u0631\u2026</div>\n      <div class=\"hr\"></div>\n      <button class=\"btn primary\" onclick=\"go('book')\">").concat(ic('cal'), " \u0627\u062D\u062C\u0632 \u0645\u0639\u0627\u062F\u0643 \u062F\u0644\u0648\u0642\u062A\u064A</button>\n      <div class=\"row2\" style=\"margin-top:10px\">\n        <button class=\"btn\" onclick=\"go('mine')\">").concat(ic('ticket'), " \u0645\u0648\u0627\u0639\u064A\u062F\u064A</button>\n        <a class=\"btn wa\" href=\"").concat(wa(c.phone, 'السلام عليكم، عايز أحجز معاد في العيادة'), "\" target=\"_blank\">").concat(ic('chat'), " \u0648\u0627\u062A\u0633\u0627\u0628</a>\n      </div>\n      <button class=\"btn\" style=\"margin-top:10px\" onclick=\"go('visit')\">").concat(ic('pin'), " \u0637\u0644\u0628 \u0632\u064A\u0627\u0631\u0629 \u0645\u0646\u0632\u0644\u064A\u0629</button>\n      <button class=\"btn\" style=\"margin-top:10px\" onclick=\"installApp()\">").concat(ic('dl'), " \u062B\u0628\u0651\u062A \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0645\u0648\u0628\u0627\u064A\u0644\u0643</button>\n    </div>\n\n    <div class=\"sec\" style=\"margin-top:14px\">\n      <h2>\u0625\u0632\u0627\u064A \u062A\u062D\u062C\u0632\u061F</h2>\n      <div class=\"card\">\n        <div class=\"kv\"><span>\u0661</span><b>\u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u064A\u0648\u0645 \u0648\u0627\u0644\u0633\u0627\u0639\u0629 \u0627\u0644\u0644\u064A \u062A\u0646\u0627\u0633\u0628\u0643</b></div>\n        <div class=\"kv\"><span>\u0662</span><b>\u0627\u0643\u062A\u0628 \u0627\u0633\u0645\u0643 \u0648\u0631\u0642\u0645 \u062A\u0644\u064A\u0641\u0648\u0646\u0643</b></div>\n        <div class=\"kv\"><span>\u0663</span><b>\u062E\u062F \u0643\u0648\u062F \u0627\u0644\u062D\u062C\u0632 \u0648\u0627\u0628\u0639\u062A\u0647 \u0639\u0644\u0649 \u0648\u0627\u062A\u0633\u0627\u0628 \u0627\u0644\u0639\u064A\u0627\u062F\u0629</b></div>\n      </div>\n    </div>\n\n    <div class=\"sec\">\n      <h2>\u0627\u0644\u0639\u064A\u0627\u062F\u0629</h2>\n      <div class=\"card\">\n        <div class=\"kv\"><span>\u0627\u0644\u0645\u0648\u0627\u0639\u064A\u062F</span><b>").concat(esc(c.hours), "</b></div>\n        <div class=\"kv\"><span>\u0627\u0644\u0639\u0646\u0648\u0627\u0646</span><b>").concat(esc(c.address || 'العنوان مش متسجل'), "</b></div>\n        <div class=\"kv\"><span>\u062A\u0644\u064A\u0641\u0648\u0646</span><b dir=\"ltr\">").concat(esc(c.phone), "</b></div>\n        <div class=\"hr\"></div>\n        <a class=\"btn\" href=\"tel:").concat(esc(c.phone), "\">").concat(ic('phone'), " \u0627\u062A\u0635\u0644 \u0628\u0627\u0644\u0639\u064A\u0627\u062F\u0629</a>\n      </div>\n    </div>\n    <div class=\"footer\">\u0639\u064A\u0627\u062F\u062A\u0643 \xB7 \u062A\u0637\u0628\u064A\u0642 \u062D\u062C\u0632 \u0648\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0639\u064A\u0627\u062F\u0629 \xB7 \u0646\u0633\u062E\u0629 \u062A\u062C\u0631\u064A\u0628\u064A\u0629</div>\n  </main>");
 }
 var booking = {
   date: todayISO(),
@@ -1714,13 +1739,21 @@ function pickClinic(id) {
   render();
 }
 function viewBook() {
-  var days = dayList(14);
+  var days = bookingDays(14);
+  var notice = '';
+  var dlAll = dayList(14);
+  if (dlAll.length && dlAll[0] === todayISO() && days.length && days[0] !== todayISO()) {
+    notice = "<div class=\"note info\" style=\"margin:0 0 10px\">" + 'مواعيد النهاردة على التطبيق خلصت، بس تقدر تحجز من داخل العيادة. اللي معروض أول يوم متاح للدكتور: ' + relDay(days[0]) + ' ' + fmtDate(days[0]) + '</div>';
+  }
   if (days.length && days.indexOf(booking.date) < 0) {
     booking.date = days[0];
     booking.time = '';
   }
   var taken = takenMap(booking.date);
-  var slots = slotsFor(booking.date);
+  var slots = slotsFor(booking.date).filter(function (t) {
+    return !slotPassed(booking.date, t);
+  });
+  if (booking.time && slots.indexOf(booking.time) < 0) booking.time = '';
   var cl = myClinics();
   var chosen = activeClinic();
   if (cl.length === 1 && !booking.clinicId) booking.clinicId = String(cl[0].clinicId || '');
@@ -1732,7 +1765,7 @@ function viewBook() {
   var picker = cl.length > 1 ? "\n    <div class=\"sec\">\n      <h2>\u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u0639\u064A\u0627\u062F\u0629</h2>\n      ".concat(cl.map(function (c) {
     return "<div class=\"card\" style=\"display:flex;gap:12px;align-items:center;margin-bottom:8px;".concat(String(c.clinicId) === String(booking.clinicId) ? 'border-color:rgba(240,193,75,.75)' : '', "\" onclick=\"pickClinic('").concat(esc(c.clinicId), "')\">\n        <div style=\"width:36px;height:36px;border-radius:11px;background:rgba(240,193,75,.14);display:flex;align-items:center;justify-content:center;flex:0 0 auto\">").concat(ic('pin', 20), "</div>\n        <div style=\"flex:1\"><div style=\"font-weight:800\">").concat(esc(c.clinic || 'عيادة'), "</div>\n          <div style=\"color:var(--muted);font-size:12.5px\">").concat(esc(c.area || c.address || ''), "</div></div>\n        ").concat(String(c.clinicId) === String(booking.clinicId) ? "<span class=\"badge in\">\u0645\u062E\u062A\u0627\u0631\u0629</span>" : '', "\n      </div>");
   }).join(''), "\n    </div>") : '';
-  return "".concat(topbar(null, hdr), "\n  <main>\n    ").concat(picker, "\n    <div class=\"sec\">\n      <h2>\u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u064A\u0648\u0645").concat(chosen ? ' — ' + esc(chosen.clinic || '') : '', "</h2>\n      <div class=\"days\">").concat(days.map(function (d) {
+  return "".concat(topbar(null, hdr), "\n  <main>\n    ").concat(picker, "\n    <div class=\"sec\">\n      <h2>\u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u064A\u0648\u0645").concat(chosen ? ' — ' + esc(chosen.clinic || '') : '', "</h2>\n      ").concat(notice, "<div class=\"days\">").concat(days.map(function (d) {
     return "<button class=\"day ".concat(d === booking.date ? 'on' : '', "\" onclick=\"pickDay('").concat(d, "')\"><b>").concat(relDay(d), "</b><span>").concat(fmtDate(d), "</span></button>");
   }).join(''), "</div>\n    </div>\n    <div class=\"sec\">\n      <h2>\u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u0633\u0627\u0639\u0629</h2>\n      <div class=\"card\">\n        <div class=\"slots\">").concat(slots.map(function (t) {
     var tk = taken[t];
@@ -3824,7 +3857,7 @@ function applyClinic(c) {
     name: c.clinic || DB.clinic.name,
     doctor: c.name || DB.clinic.doctor,
     spec: c.spec || DB.clinic.spec,
-    address: c.address || DB.clinic.address,
+    address: c.address || '',
     phone: c.phone || DB.clinic.phone,
     hours: c.hours || DB.clinic.hours,
     open: c.open || DB.clinic.open,
@@ -3879,9 +3912,11 @@ function _loadClinics() {
                     focus = document.activeElement && document.activeElement.tagName || '';
                     quiet = !/^(INPUT|TEXTAREA|SELECT)$/.test(focus);
                     if (CLINICS.length) {
-                      before = JSON.stringify(DB.clinic);
-                      applyClinic(CLINICS[0]);
-                      if (JSON.stringify(DB.clinic) !== before && quiet && !typingNow()) render();
+                      if (!/^#\/(c|book|confirm|pending|update|mine|visit)\b/.test(location.hash)) {
+                        before = JSON.stringify(DB.clinic);
+                        applyClinic(CLINICS[0]);
+                        if (JSON.stringify(DB.clinic) !== before && quiet && !typingNow()) render();
+                      }
                     } else if ((DB.clinic.doc || '') !== '01550566255') {
                       DB.clinic = seed().clinic;
                       save();
